@@ -332,6 +332,17 @@ func (a *Sub2ApiAdapter) RefreshAuth(baseURL, _ string, extraConfig string, opt 
 	if err != nil {
 		return sub2RefreshFailure(err, res), nil
 	}
+	// The one-time refresh token has been submitted: from this point on the old
+	// value may already be consumed upstream. Any failure to read the replacement
+	// out of the response is therefore uncertain, not merely retryable.
+	uncertainFailure := func(message string) *RefreshResult {
+		return &RefreshResult{
+			Success:             false,
+			Message:             message,
+			CredentialDead:      true,
+			CredentialUncertain: true,
+		}
+	}
 
 	dataRaw, err := parseSub2Envelope(res, "/api/v1/auth/refresh")
 	if err != nil {
@@ -339,12 +350,7 @@ func (a *Sub2ApiAdapter) RefreshAuth(baseURL, _ string, extraConfig string, opt 
 	}
 	data, _ := dataRaw.(map[string]interface{})
 	if data == nil {
-		return &RefreshResult{
-			Success:             false,
-			Message:             "Sub2API accepted the refresh token but returned no token data; re-login required",
-			CredentialDead:      true,
-			CredentialUncertain: true,
-		}, nil
+		return uncertainFailure("Sub2API accepted the refresh token but returned no token data; re-login required"), nil
 	}
 
 	newAccessToken, _ := data["access_token"].(string)
@@ -354,20 +360,10 @@ func (a *Sub2ApiAdapter) RefreshAuth(baseURL, _ string, extraConfig string, opt 
 	newRefreshToken = strings.TrimSpace(newRefreshToken)
 
 	if newAccessToken == "" || newRefreshToken == "" {
-		return &RefreshResult{
-			Success:             false,
-			Message:             "Sub2API rotated the session but returned incomplete token data; re-login required",
-			CredentialDead:      true,
-			CredentialUncertain: true,
-		}, nil
+		return uncertainFailure("Sub2API rotated the session but returned incomplete token data; re-login required"), nil
 	}
 	if newRefreshToken == refreshToken {
-		return &RefreshResult{
-			Success:             false,
-			Message:             "Sub2API refresh response did not rotate the one-time refresh token; re-login required",
-			CredentialDead:      true,
-			CredentialUncertain: true,
-		}, nil
+		return uncertainFailure("Sub2API refresh response did not rotate the one-time refresh token; re-login required"), nil
 	}
 
 	tokenExpiresAt := int64(0)
@@ -381,8 +377,7 @@ func (a *Sub2ApiAdapter) RefreshAuth(baseURL, _ string, extraConfig string, opt 
 		tokenExpiresAt = time.Now().Add(sub2APIFallbackTokenTTL).UnixMilli()
 	}
 
-	sub2apiAuth[RefreshTokenKey] = newRefreshToken
-	cfg[Sub2APIAuthConfigKey] = sub2apiAuth
+	SetSub2APIRefreshToken(cfg, newRefreshToken)
 	SetManagedTokenExpiresAt(cfg, tokenExpiresAt)
 
 	newExtraConfigBytes, err := json.Marshal(cfg)

@@ -762,13 +762,24 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
 
         if (account) {
           if (isTokenChanged && mode === 'session') {
-            await api.post(`/api/accounts/${account.id}/rebind-session`, {
+            // Only submit refresh credentials that the operator actually edited.
+            // The managed refresher rotates them in the background; echoing the
+            // value this form was loaded with would overwrite a rotated token and
+            // the next refresh would look like a replay of a one-time credential.
+            const rebindPayload: Record<string, unknown> = {
               accessToken,
               platformUserId: formData.platform_user_id ? Number(formData.platform_user_id) : 0,
-              refreshToken,
-              refreshCookie,
-              tokenExpiresAt: formData.token_expires_at ? Number(formData.token_expires_at) : 0,
-            });
+            };
+            if (refreshToken !== loadedManagedAuth.current.refresh_token) {
+              rebindPayload.refreshToken = refreshToken;
+            }
+            if (refreshCookie !== loadedManagedAuth.current.refresh_cookie) {
+              rebindPayload.refreshCookie = refreshCookie;
+            }
+            if (formData.token_expires_at !== loadedManagedAuth.current.token_expires_at) {
+              rebindPayload.tokenExpiresAt = formData.token_expires_at ? Number(formData.token_expires_at) : 0;
+            }
+            await api.post(`/api/accounts/${account.id}/rebind-session`, rebindPayload);
           }
           await api.put(`/api/accounts/${account.id}`, payload);
         } else {

@@ -28,6 +28,21 @@ func isMaskedTokenValue(token string) bool {
 	return strings.Contains(token, "*") || strings.Contains(token, "•")
 }
 
+// shouldClearStaleRefreshCredentials reports whether an access token that is not a
+// cookie session should invalidate stored refresh credentials.
+//
+// The heuristic only makes sense for platforms whose session credential is a
+// cookie (new-api forks). Sub2API issues a JWT access token paired with a rotating
+// refresh token, so "not a cookie" says nothing about the refresh token: applying
+// the rule there silently dropped the refresh token of every Sub2API account saved
+// from the account form, which is why the token appeared to vanish on save.
+func shouldClearStaleRefreshCredentials(platformName, accessToken string) bool {
+	if strings.EqualFold(strings.TrimSpace(platformName), "sub2api") {
+		return false
+	}
+	return strings.TrimSpace(accessToken) != "" && !platform.IsCookieSessionToken(accessToken)
+}
+
 func getRequestOption(site *db.Site) *platform.RequestOption {
 	return &platform.RequestOption{
 		ProxyURL:       site.ProxyURL,
@@ -599,7 +614,8 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 			}
 
 			// 自动清理：如果用户手动更新了 Access Token，且它明显不再是 Cookie 而是 PAT，则自动清除残留的刷新凭据。
-			if input.AccessToken != "" && !platform.IsCookieSessionToken(input.AccessToken) {
+			// Sub2API 的 access token 本身就是 JWT，不能用“不像 Cookie”判定为 PAT。
+			if shouldClearStaleRefreshCredentials(site.Platform, input.AccessToken) {
 				platform.ClearNewApiV1RefreshCookie(cfg)
 				platform.ClearSub2APIRefreshToken(cfg)
 			}
@@ -640,6 +656,16 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 		usernameDetected = true
 	}
 
+	// Older clients submit the API key in access_token while selecting apikey mode.
+	// Normalize it into api_token so the credential is stored in the field the
+	// balance/checkin paths read, and the account is not treated as a session.
+	if input.CredentialMode == "apikey" {
+		if input.ApiToken == "" {
+			input.ApiToken = input.AccessToken
+		}
+		input.AccessToken = ""
+	}
+
 	id, err := db.CreateAccount(input.CreateAccountInput)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
@@ -678,7 +704,8 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 自动清理：如果用户手动更新了 Access Token，且它明显不再是 Cookie 而是 PAT，则自动清除残留的刷新凭据。
-	if input.AccessToken != "" && !platform.IsCookieSessionToken(input.AccessToken) {
+	// Sub2API 的 access token 本身就是 JWT，不能用“不像 Cookie”判定为 PAT。
+	if shouldClearStaleRefreshCredentials(site.Platform, input.AccessToken) {
 		platform.ClearNewApiV1RefreshCookie(cfg)
 		platform.ClearSub2APIRefreshToken(cfg)
 	}

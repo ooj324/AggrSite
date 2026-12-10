@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -312,4 +313,130 @@ func TestRebindSessionClearsZeroPlatformUserIDAndTrimsToken(t *testing.T) {
 	if sawOldUserIDHeader {
 		t.Fatalf("old platformUserId was forwarded as a user id header")
 	}
+}
+
+func TestCreateSub2ApiAccountKeepsSubmittedRefreshToken(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"code":401,"reason":"REFRESH_TOKEN_INVALID","message":"invalid"}`))
+	}))
+	defer upstream.Close()
+
+	siteID := setupVerifyTokenTestDB(t, upstream.URL)
+	if err := db.UpdateSite(siteID, map[string]interface{}{"platform": "sub2api"}); err != nil {
+		t.Fatalf("UpdateSite failed: %v", err)
+	}
+
+	// Sub2API access tokens are JWTs, so they never look like cookie sessions.
+	// The PAT cleanup heuristic must not treat that as "the refresh token is stale".
+	accessToken := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjo0MiwidHlwZSI6ImFjY2VzcyIsImV4cCI6MTcwMDAwMDAwMH0.abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+	rec := callJSONRoute(t, http.MethodPost, "/api/accounts", func(r chi.Router) {
+		r.Post("/api/accounts", CreateAccount)
+	}, map[string]interface{}{
+		"site_id":        siteID,
+		"username":       "sub2api account",
+		"access_token":   accessToken,
+		"credentialMode": "session",
+		"refreshToken":   "refresh-submitted",
+		"skipModelFetch": true,
+	})
+	data := responseDataMap(t, rec)
+
+	accountID := int64(data["id"].(float64))
+	waitForAsyncAccountSync(t, accountID)
+	account, err := db.GetAccount(accountID)
+	if err != nil {
+		t.Fatalf("GetAccount failed: %v", err)
+	}
+	authNode, _ := accountExtraConfig(t, account)["sub2apiAuth"].(map[string]interface{})
+	if authNode == nil || authNode["refreshToken"] != "refresh-submitted" {
+		t.Fatalf("submitted refresh token was dropped on create: %s", *account.ExtraConfig)
+	}
+}
+
+func TestUpdateAccountPreservesSub2ApiRefreshTokenWhenUnchanged(t *testing.T) {
+	siteID := setupVerifyTokenTestDB(t, "https://example.invalid")
+	if err := db.UpdateSite(siteID, map[string]interface{}{"platform": "sub2api"}); err != nil {
+		t.Fatalf("UpdateSite failed: %v", err)
+	}
+	id, err := db.CreateAccount(db.CreateAccountInput{
+		SiteID:         siteID,
+		Username:       "sub2api account",
+		AccessToken:    "jwt-session",
+		CheckinEnabled: true,
+		Status:         "active",
+		CredentialMode: "session",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount failed: %v", err)
+	}
+	if err := db.UpdateAccount(id, map[string]interface{}{"extra_config": `{"credentialMode":"session","sub2apiAuth":{"refreshToken":"fresh-refresh"}}`}); err != nil {
+		t.Fatalf("setup extra_config: %v", err)
+	}
+
+	rec := callJSONRoute(t, http.MethodPut, "/api/accounts/"+strconv.FormatInt(id, 10), func(r chi.Router) {
+		r.Put("/api/accounts/{id}", UpdateAccount)
+	}, map[string]interface{}{
+		"proxyUrl":       "http://127.0.0.1:7890",
+		"credentialMode": "session",
+	})
+	responseDataMap(t, rec)
+
+	account, err := db.GetAccount(id)
+	if err != nil {
+		t.Fatalf("GetAccount failed: %v", err)
+	}
+	authNode, _ := accountExtraConfig(t, account)["sub2apiAuth"].(map[string]interface{})
+	if authNode == nil || authNode["refreshToken"] != "fresh-refresh" {
+		t.Fatalf("unchanged Sub2API refresh token was lost on account update: %s", *account.ExtraConfig)
+	}
+}
+
+func TestCreateNewApiAccountStillClearsStaleRefreshCredentialsForPat(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"success":false,"message":"invalid token"}`))
+	}))
+	defer upstream.Close()
+
+	siteID := setupVerifyTokenTestDB(t, upstream.URL)
+
+	rec := callJSONRoute(t, http.MethodPost, "/api/accounts", func(r chi.Router) {
+		r.Post("/api/accounts", CreateAccount)
+	}, map[string]interface{}{
+		"site_id":        siteID,
+		"username":       "pat account",
+		"access_token":   "sk-pasted-by-mistake",
+		"credentialMode": "session",
+		"refreshToken":   "refresh-stale",
+		"skipModelFetch": true,
+	})
+	data := responseDataMap(t, rec)
+
+	accountID := int64(data["id"].(float64))
+	waitForAsyncAccountSync(t, accountID)
+	account, err := db.GetAccount(accountID)
+	if err != nil {
+		t.Fatalf("GetAccount failed: %v", err)
+	}
+	if _, exists := accountExtraConfig(t, account)["sub2apiAuth"]; exists {
+		t.Fatalf("stale refresh token should still be cleared for cookie platforms: %s", *account.ExtraConfig)
+	}
+}
+
+// waitForAsyncAccountSync blocks until CreateAccount's background sync has written
+// its runtime health, so the test database is not closed under a live goroutine.
+func waitForAsyncAccountSync(t *testing.T, id int64) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		account, err := db.GetAccount(id)
+		if err == nil && account.ExtraConfig != nil && strings.Contains(*account.ExtraConfig, "runtimeHealth") {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Logf("background account sync did not finish before the deadline; continuing")
 }
