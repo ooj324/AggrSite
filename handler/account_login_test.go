@@ -12,6 +12,66 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+func TestSub2ApiPasswordLoginCanUpdateCookieIdentifiedAccountWithEmail(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600,"user":{"id":42,"email":"owner@example.com"}}}`))
+		case "/api/v1/auth/me":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"id":42,"email":"owner@example.com","balance":12.5}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":404,"message":"not found"}`))
+		}
+	}))
+	defer upstream.Close()
+
+	setupVerifyTokenTestDB(t, upstream.URL)
+	siteID, err := db.CreateSite(db.CreateSiteInput{Name: "Sub2API", URL: upstream.URL, Platform: "sub2api", Status: "active"})
+	if err != nil {
+		t.Fatalf("CreateSite failed: %v", err)
+	}
+	accountID, err := db.CreateAccount(db.CreateAccountInput{
+		SiteID:         siteID,
+		Username:       "cookie-identified-user",
+		AccessToken:    "cookie-session-token",
+		CheckinEnabled: true,
+		Status:         "active",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount failed: %v", err)
+	}
+
+	rec := callJSONRoute(t, http.MethodPost, "/api/accounts/login", func(r chi.Router) {
+		r.Post("/api/accounts/login", LoginAccount)
+	}, map[string]interface{}{
+		"site_id":    siteID,
+		"account_id": accountID,
+		"username":   "owner@example.com",
+		"password":   "saved-password",
+	})
+	data := responseDataMap(t, rec)
+	accountData, ok := data["account"].(map[string]interface{})
+	if !ok || int64(accountData["id"].(float64)) != accountID {
+		t.Fatalf("login did not update the selected account: %#v", data)
+	}
+
+	stored, err := db.GetAccount(accountID)
+	if err != nil {
+		t.Fatalf("GetAccount failed: %v", err)
+	}
+	if stored.Username == nil || *stored.Username != "owner@example.com" {
+		t.Fatalf("selected account username was not updated from the email login: %v", stored.Username)
+	}
+	if stored.AccessToken != "new-access" {
+		t.Fatalf("selected account access token was not updated: %q", stored.AccessToken)
+	}
+	if duplicate, err := db.GetAccountBySiteAndUsername(siteID, "owner@example.com"); err != nil || duplicate.ID != accountID {
+		t.Fatalf("account was duplicated instead of updated: account=%+v err=%v", duplicate, err)
+	}
+}
+
 func TestSub2ApiTwoFactorLoginPersistsOnlyLongLivedCredentials(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

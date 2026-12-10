@@ -24,6 +24,11 @@ const resolveAccountCredentialMode = (account: any): 'session' | 'apikey' => {
 };
 
 const isCookieBased = (account: any) => {
+  // Sub2API uses a JWT access token plus a rotating refresh token. Its JWT is
+  // often longer than 80 characters, so the generic cookie-length heuristic
+  // would incorrectly label password-logged-in accounts as Cookie.
+  if (String(account?.site_platform || '').trim().toLowerCase() === 'sub2api') return false;
+
   const cfg = parseAccountExtraConfig(account);
   if (cfg.newApiV1Auth?.refreshCookie) return true;
   
@@ -705,6 +710,7 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
         const loginPassword = formData.password;
         const loginPayload = loginTempToken && isSub2Api ? {
           site_id: Number(formData.site_id),
+          account_id: account?.id,
           username,
           password: loginPassword,
           login_step: '2fa',
@@ -712,6 +718,7 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
           totp_code: totpCode,
         } : {
           site_id: Number(formData.site_id),
+          account_id: account?.id,
           username,
           password: loginPassword,
         };
@@ -838,7 +845,7 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
               {sites.map((s: Site) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
 
-            <input required={mode === 'login'} type={mode === 'login' && isSub2Api ? 'email' : 'text'} className={inputClass} value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} placeholder={mode === 'login' && isSub2Api ? 'Sub2API 邮箱' : `用户名 / 连接名称 ${mode !== 'login' ? '(可选)' : ''}`} disabled={!!account && mode === 'login'} />
+            <input required={mode === 'login'} type={mode === 'login' && isSub2Api ? 'email' : 'text'} className={inputClass} value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} placeholder={mode === 'login' && isSub2Api ? 'Sub2API 邮箱' : `用户名 / 连接名称 ${mode !== 'login' ? '(可选)' : ''}`} disabled={!!account && mode === 'login' && !isSub2Api} />
 
             {mode === 'login' ? (
               <>

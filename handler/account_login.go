@@ -16,6 +16,7 @@ import (
 
 type LoginAccountInput struct {
 	SiteID    int64  `json:"site_id"`
+	AccountID int64  `json:"account_id"`
 	Username  string `json:"username"`
 	Password  string `json:"password"`
 	TempToken string `json:"temp_token"`
@@ -79,6 +80,19 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusNotFound, "site not found")
 		return
+	}
+
+	var selectedAccount *db.Account
+	if input.AccountID > 0 {
+		selectedAccount, err = db.GetAccount(input.AccountID)
+		if err != nil || selectedAccount.SiteID != site.ID {
+			fail(w, http.StatusBadRequest, "account does not belong to the selected site")
+			return
+		}
+		if !strings.EqualFold(site.Platform, "sub2api") {
+			fail(w, http.StatusBadRequest, "selecting an existing account for password login is only available for Sub2API")
+			return
+		}
 	}
 
 	adapter := platform.GetAdapter(site.Platform)
@@ -175,7 +189,10 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 	if site.Platform == "sub2api" && strings.TrimSpace(loginResult.Username) != "" {
 		existingUsername = strings.TrimSpace(loginResult.Username)
 	}
-	existing, err := db.GetAccountBySiteAndUsername(site.ID, existingUsername)
+	existing := selectedAccount
+	if existing == nil {
+		existing, err = db.GetAccountBySiteAndUsername(site.ID, existingUsername)
+	}
 
 	// Create extra_config
 	var cfg map[string]interface{}
@@ -210,6 +227,7 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 	if existing != nil {
 		accountID = existing.ID
 		updates := map[string]interface{}{
+			"username":        accountUsername,
 			"access_token":    loginResult.AccessToken,
 			"checkin_enabled": 1,
 			"status":          "active",
