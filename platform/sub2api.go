@@ -14,7 +14,7 @@ const (
 	sub2APIFallbackTokenTTL = 15 * time.Minute
 )
 
-// Sub2ApiAdapter: JWT auth, no login/checkin; balance from /api/v1/auth/me.
+// Sub2ApiAdapter uses JWT auth with rotating refresh tokens; check-in is unsupported.
 type Sub2ApiAdapter struct {
 	BaseAdapter
 }
@@ -102,8 +102,126 @@ func (a *Sub2ApiAdapter) GetBalance(baseURL, accessToken string, _ int64, opt *R
 	}, nil
 }
 
-func (a *Sub2ApiAdapter) Login(_ string, _ string, _ string, _ *RequestOption) (*LoginResult, error) {
-	return &LoginResult{Success: false, Message: "Sub2API uses JWT authentication; login is not supported"}, nil
+func (a *Sub2ApiAdapter) Login(baseURL, email, password string, opt *RequestOption) (*LoginResult, error) {
+	email = strings.TrimSpace(email)
+	if email == "" || strings.TrimSpace(password) == "" {
+		return &LoginResult{Success: false, Message: "Sub2API email and password are required"}, nil
+	}
+
+	body := map[string]string{
+		"email":    email,
+		"password": password,
+	}
+	if opt != nil && opt.TurnstileToken != nil && strings.TrimSpace(*opt.TurnstileToken) != "" {
+		body["turnstile_token"] = strings.TrimSpace(*opt.TurnstileToken)
+	}
+
+	endpoint := "/api/v1/auth/login"
+	var res map[string]interface{}
+	if err := a.FetchJSON(normalizeSub2BaseURL(baseURL)+endpoint, http.MethodPost, nil, body, &res, opt); err != nil {
+		message := ExtractMessage(res)
+		if message == "" {
+			message = err.Error()
+		}
+		return &LoginResult{Success: false, Message: message}, nil
+	}
+
+	dataRaw, err := parseSub2Envelope(res, endpoint)
+	if err != nil {
+		return &LoginResult{Success: false, Message: err.Error()}, nil
+	}
+	data, _ := dataRaw.(map[string]interface{})
+	if data == nil {
+		return &LoginResult{Success: false, Message: "invalid login response: missing token data"}, nil
+	}
+	if requires2FA, _ := data["requires_2fa"].(bool); requires2FA {
+		tempToken, _ := data["temp_token"].(string)
+		return &LoginResult{
+			Success:     false,
+			Requires2FA: true,
+			TempToken:   strings.TrimSpace(tempToken),
+			Message:     "Sub2API account requires two-factor authentication",
+		}, nil
+	}
+	return parseSub2LoginTokenData(dataRaw, email)
+}
+
+// Sub2ApiTwoFactorAdapter exposes the optional Sub2API TOTP login step without
+// expanding the Adapter interface used by all other platforms.
+type Sub2ApiTwoFactorAdapter interface {
+	Login2FA(baseURL, tempToken, totpCode string, opt *RequestOption) (*LoginResult, error)
+}
+
+func (a *Sub2ApiAdapter) Login2FA(baseURL, tempToken, totpCode string, opt *RequestOption) (*LoginResult, error) {
+	tempToken = strings.TrimSpace(tempToken)
+	totpCode = strings.TrimSpace(totpCode)
+	if tempToken == "" || len(totpCode) != 6 {
+		return &LoginResult{Success: false, Message: "Sub2API temporary token and six-digit TOTP code are required"}, nil
+	}
+	for _, digit := range totpCode {
+		if digit < '0' || digit > '9' {
+			return &LoginResult{Success: false, Message: "Sub2API TOTP code must contain six digits"}, nil
+		}
+	}
+
+	endpoint := "/api/v1/auth/login/2fa"
+	body := map[string]string{"temp_token": tempToken, "totp_code": totpCode}
+	var res map[string]interface{}
+	if err := a.FetchJSON(normalizeSub2BaseURL(baseURL)+endpoint, http.MethodPost, nil, body, &res, opt); err != nil {
+		message := ExtractMessage(res)
+		if message == "" {
+			message = err.Error()
+		}
+		return &LoginResult{Success: false, Message: message}, nil
+	}
+	dataRaw, err := parseSub2Envelope(res, endpoint)
+	if err != nil {
+		return &LoginResult{Success: false, Message: err.Error()}, nil
+	}
+	return parseSub2LoginTokenData(dataRaw, "")
+}
+
+func parseSub2LoginTokenData(dataRaw interface{}, fallbackEmail string) (*LoginResult, error) {
+	data, _ := dataRaw.(map[string]interface{})
+	if data == nil {
+		return &LoginResult{Success: false, Message: "invalid login response: missing token data"}, nil
+	}
+	accessToken, _ := data["access_token"].(string)
+	refreshToken, _ := data["refresh_token"].(string)
+	accessToken = strings.TrimSpace(accessToken)
+	refreshToken = strings.TrimSpace(refreshToken)
+	if accessToken == "" {
+		return &LoginResult{Success: false, Message: "invalid login response: missing access_token"}, nil
+	}
+
+	user, _ := data["user"].(map[string]interface{})
+	username := strings.TrimSpace(fallbackEmail)
+	var platformUserID int64
+	if user != nil {
+		if userEmail, ok := user["email"].(string); ok && strings.TrimSpace(userEmail) != "" {
+			username = strings.TrimSpace(userEmail)
+		}
+		platformUserID = int64(toFloat(user["id"]))
+	}
+
+	expiresAt := int64(0)
+	if expiresIn := toFloat(data["expires_in"]); expiresIn > 0 {
+		expiresAt = time.Now().Add(time.Duration(expiresIn * float64(time.Second))).UnixMilli()
+	}
+	if expiresAt <= 0 {
+		expiresAt = JwtExpiresAtMillis(accessToken)
+	}
+	if expiresAt <= 0 {
+		expiresAt = time.Now().Add(sub2APIFallbackTokenTTL).UnixMilli()
+	}
+	return &LoginResult{
+		Success:        true,
+		AccessToken:    accessToken,
+		RefreshToken:   refreshToken,
+		Username:       username,
+		PlatformUserID: platformUserID,
+		ExpiresAt:      expiresAt,
+	}, nil
 }
 
 func sub2RefreshReason(body map[string]interface{}) string {
@@ -170,6 +288,7 @@ func sub2RefreshFailure(err error, body map[string]interface{}) *RefreshResult {
 	// response was lost or a later step failed. Automatic retry would submit a
 	// known-possibly-used token, so require a fresh login instead.
 	result.CredentialDead = true
+	result.CredentialUncertain = true
 	if !strings.Contains(strings.ToLower(result.Message), "re-login") {
 		result.Message += "; automatic retry disabled because Sub2API refresh tokens are one-time credentials; re-login required"
 	}
@@ -221,9 +340,10 @@ func (a *Sub2ApiAdapter) RefreshAuth(baseURL, _ string, extraConfig string, opt 
 	data, _ := dataRaw.(map[string]interface{})
 	if data == nil {
 		return &RefreshResult{
-			Success:        false,
-			Message:        "Sub2API accepted the refresh token but returned no token data; re-login required",
-			CredentialDead: true,
+			Success:             false,
+			Message:             "Sub2API accepted the refresh token but returned no token data; re-login required",
+			CredentialDead:      true,
+			CredentialUncertain: true,
 		}, nil
 	}
 
@@ -235,16 +355,18 @@ func (a *Sub2ApiAdapter) RefreshAuth(baseURL, _ string, extraConfig string, opt 
 
 	if newAccessToken == "" || newRefreshToken == "" {
 		return &RefreshResult{
-			Success:        false,
-			Message:        "Sub2API rotated the session but returned incomplete token data; re-login required",
-			CredentialDead: true,
+			Success:             false,
+			Message:             "Sub2API rotated the session but returned incomplete token data; re-login required",
+			CredentialDead:      true,
+			CredentialUncertain: true,
 		}, nil
 	}
 	if newRefreshToken == refreshToken {
 		return &RefreshResult{
-			Success:        false,
-			Message:        "Sub2API refresh response did not rotate the one-time refresh token; re-login required",
-			CredentialDead: true,
+			Success:             false,
+			Message:             "Sub2API refresh response did not rotate the one-time refresh token; re-login required",
+			CredentialDead:      true,
+			CredentialUncertain: true,
 		}, nil
 	}
 

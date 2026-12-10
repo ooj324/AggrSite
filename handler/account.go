@@ -297,7 +297,7 @@ func GenerateDashboardAccessToken(w http.ResponseWriter, r *http.Request) {
 			cfgModified = true
 		}
 	}
-	
+
 	if cfgModified {
 		cfgBytes, _ := json.Marshal(cfg)
 		updates["extra_config"] = string(cfgBytes)
@@ -374,20 +374,14 @@ func RebindSession(w http.ResponseWriter, r *http.Request) {
 
 	if input.RefreshToken != nil {
 		refreshToken := strings.TrimSpace(*input.RefreshToken)
+		platform.SetSub2APIRefreshToken(cfg, refreshToken)
 		if refreshToken != "" {
-			sub2apiAuth, _ := cfg[platform.Sub2APIAuthConfigKey].(map[string]interface{})
-			if sub2apiAuth == nil {
-				sub2apiAuth = make(map[string]interface{})
-			}
-			sub2apiAuth[platform.RefreshTokenKey] = refreshToken
-			cfg[platform.Sub2APIAuthConfigKey] = sub2apiAuth
 			if input.TokenExpiresAt != nil && *input.TokenExpiresAt > 0 {
 				platform.SetManagedTokenExpiresAt(cfg, platform.NormalizeEpochMillis(*input.TokenExpiresAt))
 			} else {
 				platform.ClearManagedTokenExpiresAt(cfg)
 			}
 		} else {
-			delete(cfg, platform.Sub2APIAuthConfigKey)
 			platform.ClearManagedTokenExpiresAt(cfg)
 		}
 	}
@@ -594,10 +588,8 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 			if input.CheckinCredential != nil && strings.TrimSpace(*input.CheckinCredential) != "" {
 				cfg["checkin_credential"] = strings.TrimSpace(*input.CheckinCredential)
 			}
-			if input.RefreshToken != nil && strings.TrimSpace(*input.RefreshToken) != "" {
-				cfg[platform.Sub2APIAuthConfigKey] = map[string]interface{}{
-					platform.RefreshTokenKey: strings.TrimSpace(*input.RefreshToken),
-				}
+			if input.RefreshToken != nil {
+				platform.SetSub2APIRefreshToken(cfg, *input.RefreshToken)
 			}
 			if input.RefreshCookie != nil {
 				platform.SetNewApiV1RefreshCookie(cfg, *input.RefreshCookie)
@@ -609,12 +601,7 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 			// 自动清理：如果用户手动更新了 Access Token，且它明显不再是 Cookie 而是 PAT，则自动清除残留的刷新凭据。
 			if input.AccessToken != "" && !platform.IsCookieSessionToken(input.AccessToken) {
 				platform.ClearNewApiV1RefreshCookie(cfg)
-				if node, ok := cfg[platform.Sub2APIAuthConfigKey].(map[string]interface{}); ok && node != nil {
-					delete(node, platform.RefreshTokenKey)
-					if len(node) == 0 {
-						delete(cfg, platform.Sub2APIAuthConfigKey)
-					}
-				}
+				platform.ClearSub2APIRefreshToken(cfg)
 			}
 
 			bs, _ := json.Marshal(cfg)
@@ -680,10 +667,8 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 	if input.CheckinCredential != nil && strings.TrimSpace(*input.CheckinCredential) != "" {
 		cfg["checkin_credential"] = strings.TrimSpace(*input.CheckinCredential)
 	}
-	if input.RefreshToken != nil && strings.TrimSpace(*input.RefreshToken) != "" {
-		cfg[platform.Sub2APIAuthConfigKey] = map[string]interface{}{
-			platform.RefreshTokenKey: strings.TrimSpace(*input.RefreshToken),
-		}
+	if input.RefreshToken != nil {
+		platform.SetSub2APIRefreshToken(cfg, *input.RefreshToken)
 	}
 	if input.RefreshCookie != nil {
 		platform.SetNewApiV1RefreshCookie(cfg, *input.RefreshCookie)
@@ -695,12 +680,7 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 	// 自动清理：如果用户手动更新了 Access Token，且它明显不再是 Cookie 而是 PAT，则自动清除残留的刷新凭据。
 	if input.AccessToken != "" && !platform.IsCookieSessionToken(input.AccessToken) {
 		platform.ClearNewApiV1RefreshCookie(cfg)
-		if node, ok := cfg[platform.Sub2APIAuthConfigKey].(map[string]interface{}); ok && node != nil {
-			delete(node, platform.RefreshTokenKey)
-			if len(node) == 0 {
-				delete(cfg, platform.Sub2APIAuthConfigKey)
-			}
-		}
+		platform.ClearSub2APIRefreshToken(cfg)
 	}
 
 	bs, _ := json.Marshal(cfg)
@@ -832,17 +812,7 @@ func UpdateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, ok := fields["refreshToken"]; ok {
 		if s, isStr := v.(string); isStr {
-			s = strings.TrimSpace(s)
-			if s != "" {
-				sub2apiAuth, _ := cfg[platform.Sub2APIAuthConfigKey].(map[string]interface{})
-				if sub2apiAuth == nil {
-					sub2apiAuth = make(map[string]interface{})
-				}
-				sub2apiAuth[platform.RefreshTokenKey] = s
-				cfg[platform.Sub2APIAuthConfigKey] = sub2apiAuth
-			} else {
-				delete(cfg, platform.Sub2APIAuthConfigKey)
-			}
+			platform.SetSub2APIRefreshToken(cfg, s)
 		}
 		delete(fields, "refreshToken")
 		cfgModified = true

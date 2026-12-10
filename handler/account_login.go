@@ -15,9 +15,12 @@ import (
 )
 
 type LoginAccountInput struct {
-	SiteID   int64  `json:"site_id"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	SiteID    int64  `json:"site_id"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	TempToken string `json:"temp_token"`
+	TotpCode  string `json:"totp_code"`
+	LoginStep string `json:"login_step"`
 }
 
 func isLoginShieldBlocked(message string) bool {
@@ -65,8 +68,10 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if input.SiteID == 0 || input.Username == "" || input.Password == "" {
-		fail(w, http.StatusBadRequest, "site_id, username, password are required")
+	input.Username = strings.TrimSpace(input.Username)
+	isSub2APITwoFactor := strings.EqualFold(strings.TrimSpace(input.LoginStep), "2fa")
+	if input.SiteID == 0 || input.Username == "" || strings.TrimSpace(input.Password) == "" || (isSub2APITwoFactor && (strings.TrimSpace(input.TempToken) == "" || strings.TrimSpace(input.TotpCode) == "")) {
+		fail(w, http.StatusBadRequest, "site_id and login credentials are required")
 		return
 	}
 
@@ -90,7 +95,31 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("LoginAccount: attempting login", "site_id", site.ID, "site_url", site.URL, "username", input.Username, "proxy", site.ProxyURL)
-	loginResult, err := adapter.Login(site.URL, input.Username, input.Password, opt)
+	var loginResult *platform.LoginResult
+	if isSub2APITwoFactor {
+		adapter2FA, ok := adapter.(platform.Sub2ApiTwoFactorAdapter)
+		if !ok || site.Platform != "sub2api" {
+			fail(w, http.StatusBadRequest, "two-factor login is only available for Sub2API")
+			return
+		}
+		loginResult, err = adapter2FA.Login2FA(site.URL, input.TempToken, input.TotpCode, opt)
+	} else {
+		loginResult, err = adapter.Login(site.URL, input.Username, input.Password, opt)
+	}
+	if !isSub2APITwoFactor && site.Platform == "sub2api" && (err != nil || loginResult == nil || !loginResult.Success) {
+		loginMessage := ""
+		if loginResult != nil {
+			loginMessage = loginResult.Message
+		}
+		if service.AnalyzeCheckinFailure(loginMessage).Code == "TURNSTILE_REQUIRED" && site.TurnstileSiteKey != nil && strings.TrimSpace(*site.TurnstileSiteKey) != "" && service.IsTurnstileSolverConfigured() {
+			if solvedToken, solveErr := service.SolveTurnstileIfConfigured(site.URL, *site.TurnstileSiteKey, opt); solveErr == nil && solvedToken != "" {
+				opt.TurnstileToken = &solvedToken
+				loginResult, err = adapter.Login(site.URL, input.Username, input.Password, opt)
+			} else if solveErr != nil {
+				slog.Warn("LoginAccount: Turnstile solver failed", "site_id", site.ID, "err", solveErr)
+			}
+		}
+	}
 	if err != nil {
 		errStr := err.Error()
 		slog.Error("LoginAccount: adapter.Login returned error", "site_id", site.ID, "site_url", site.URL, "username", input.Username, "error", errStr)
@@ -101,8 +130,20 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "login error: "+errStr)
 		return
 	}
+	if loginResult == nil {
+		fail(w, http.StatusInternalServerError, "login error: empty login result")
+		return
+	}
 
 	if !loginResult.Success {
+		if site.Platform == "sub2api" && loginResult.Requires2FA && strings.TrimSpace(loginResult.TempToken) != "" {
+			ok(w, map[string]interface{}{
+				"requires_2fa": true,
+				"temp_token":   loginResult.TempToken,
+				"message":      loginResult.Message,
+			})
+			return
+		}
 		slog.Error("LoginAccount: adapter.Login failed", "site_id", site.ID, "site_url", site.URL, "username", input.Username, "message", loginResult.Message)
 		if isLoginShieldBlocked(loginResult.Message) {
 			fail(w, http.StatusBadRequest, fmt.Sprintf("站点存在人机验证或反爬策略 (Shield)，无法直接登录。建议在浏览器登录后提取 Session Token 或使用 API Key。[详细原因: %s]", loginResult.Message))
@@ -130,7 +171,11 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	preferredToken := preferredApiToken(apiToken, apiTokens)
 
-	existing, err := db.GetAccountBySiteAndUsername(site.ID, input.Username)
+	existingUsername := input.Username
+	if site.Platform == "sub2api" && strings.TrimSpace(loginResult.Username) != "" {
+		existingUsername = strings.TrimSpace(loginResult.Username)
+	}
+	existing, err := db.GetAccountBySiteAndUsername(site.ID, existingUsername)
 
 	// Create extra_config
 	var cfg map[string]interface{}
@@ -140,6 +185,7 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 	if cfg == nil {
 		cfg = make(map[string]interface{})
 	}
+	accountUsername := existingUsername
 	// A successful login is an explicit re-activation: drop any cascade-archive
 	// marker so the later site restore does not fight this account's status.
 	delete(cfg, db.ExtraKeyArchivedBySite)
@@ -184,7 +230,7 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 		// Create new account
 		createInput := db.CreateAccountInput{
 			SiteID:         site.ID,
-			Username:       input.Username,
+			Username:       accountUsername,
 			AccessToken:    loginResult.AccessToken,
 			ApiToken:       preferredToken,
 			CheckinEnabled: true,

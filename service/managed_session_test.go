@@ -98,30 +98,35 @@ func TestIsManagedTokenDue(t *testing.T) {
 	}
 }
 
-func TestApplyLoginManagedAuthPersistsRefreshCredential(t *testing.T) {
+func TestApplyLoginManagedAuthPersistsRefreshCredentials(t *testing.T) {
 	cfg := map[string]interface{}{
 		"credentialMode": "session",
-		"sub2apiAuth":    map[string]interface{}{"tokenExpiresAt": float64(1)},
+		"sub2apiAuth":    map[string]interface{}{"tokenExpiresAt": float64(1), "preserved": "value"},
 	}
 	changed := ApplyLoginManagedAuth(cfg, &platform.LoginResult{
 		Success:       true,
 		AccessToken:   "jwt",
-		RefreshCookie: " refresh-value ",
+		RefreshToken:  " refresh-token ",
+		RefreshCookie: " refresh-cookie ",
 		ExpiresAt:     1700000000, // seconds
 	})
 	if !changed {
 		t.Fatal("expected cfg to be modified")
 	}
 
-	authNode, _ := cfg[platform.NewApiV1AuthConfigKey].(map[string]interface{})
-	if authNode == nil || authNode[platform.RefreshCookieKey] != "refresh-value" {
-		t.Fatalf("refresh cookie not persisted (and trimmed): %#v", cfg)
+	sub2Auth, _ := cfg[platform.Sub2APIAuthConfigKey].(map[string]interface{})
+	if sub2Auth == nil || sub2Auth[platform.RefreshTokenKey] != "refresh-token" || sub2Auth["preserved"] != "value" {
+		t.Fatalf("Sub2API refresh token was not persisted without dropping existing fields: %#v", cfg)
+	}
+	newAPIAuth, _ := cfg[platform.NewApiV1AuthConfigKey].(map[string]interface{})
+	if newAPIAuth == nil || newAPIAuth[platform.RefreshCookieKey] != "refresh-cookie" {
+		t.Fatalf("new-api refresh cookie was not persisted: %#v", cfg)
 	}
 	managed, _ := cfg[platform.ManagedAuthConfigKey].(map[string]interface{})
 	if managed == nil || managed[platform.TokenExpiresAtKey] != int64(1700000000000) {
 		t.Fatalf("expiry not normalized into managedAuth: %#v", cfg)
 	}
-	if _, exists := cfg[platform.Sub2APIAuthConfigKey]; exists {
+	if _, exists := sub2Auth[platform.TokenExpiresAtKey]; exists {
 		t.Fatalf("legacy expiry copy must be dropped: %#v", cfg)
 	}
 
@@ -134,7 +139,7 @@ func TestApplyLoginManagedAuthPersistsRefreshCredential(t *testing.T) {
 func TestApplyLoginManagedAuthAssumesShortTTLWhenExpiryMissing(t *testing.T) {
 	cfg := map[string]interface{}{}
 	before := time.Now().UnixMilli()
-	if !ApplyLoginManagedAuth(cfg, &platform.LoginResult{RefreshCookie: "refresh-value"}) {
+	if !ApplyLoginManagedAuth(cfg, &platform.LoginResult{RefreshToken: "refresh-token"}) {
 		t.Fatal("expected cfg to be modified")
 	}
 	managed, _ := cfg[platform.ManagedAuthConfigKey].(map[string]interface{})
@@ -150,12 +155,12 @@ func TestApplyLoginManagedAuthAssumesShortTTLWhenExpiryMissing(t *testing.T) {
 func TestApplyLoginManagedAuthIgnoresLoginsWithoutRefreshCredential(t *testing.T) {
 	cfg := map[string]interface{}{}
 	if ApplyLoginManagedAuth(cfg, &platform.LoginResult{Success: true, AccessToken: "jwt"}) {
-		t.Fatal("login without refresh cookie must not modify cfg")
+		t.Fatal("login without a refresh credential must not modify cfg")
 	}
 	if len(cfg) != 0 {
 		t.Fatalf("cfg should stay untouched: %#v", cfg)
 	}
-	if ApplyLoginManagedAuth(nil, &platform.LoginResult{RefreshCookie: "x"}) {
+	if ApplyLoginManagedAuth(nil, &platform.LoginResult{RefreshToken: "x"}) {
 		t.Fatal("nil cfg must be a no-op")
 	}
 	if ApplyLoginManagedAuth(cfg, nil) {

@@ -118,11 +118,22 @@ func requestOptionForAccount(row db.AccountWithSite) *platform.RequestOption {
 // into cfg, so the background refresher can keep the account alive afterwards.
 // It reports whether cfg was modified.
 func ApplyLoginManagedAuth(cfg map[string]interface{}, res *platform.LoginResult) bool {
-	if cfg == nil || res == nil || strings.TrimSpace(res.RefreshCookie) == "" {
+	if cfg == nil || res == nil {
 		return false
 	}
 
-	platform.SetNewApiV1RefreshCookie(cfg, res.RefreshCookie)
+	modified := false
+	if refreshToken := strings.TrimSpace(res.RefreshToken); refreshToken != "" {
+		platform.SetSub2APIRefreshToken(cfg, refreshToken)
+		modified = true
+	}
+	if refreshCookie := strings.TrimSpace(res.RefreshCookie); refreshCookie != "" {
+		platform.SetNewApiV1RefreshCookie(cfg, refreshCookie)
+		modified = true
+	}
+	if !modified {
+		return false
+	}
 
 	expiresAt := platform.NormalizeEpochMillis(res.ExpiresAt)
 	if expiresAt <= 0 {
@@ -531,7 +542,81 @@ func isManagedRefreshCredentialDead(err error) bool {
 	return errors.Is(err, errManagedCredentialDead)
 }
 
-// refreshManagedSession renews the account credential through Adapter.RefreshAuth.
+func reloginManagedSession(row db.AccountWithSite, adapter platform.Adapter, opt *platform.RequestOption) (*platform.LoginResult, string, error) {
+	if row.ExtraConfig == nil || strings.TrimSpace(*row.ExtraConfig) == "" {
+		return nil, "", errors.New("no saved login credentials")
+	}
+	var cfg map[string]interface{}
+	if err := json.Unmarshal([]byte(*row.ExtraConfig), &cfg); err != nil {
+		return nil, "", errors.New("invalid saved account configuration")
+	}
+	autoRelogin, _ := cfg["autoRelogin"].(map[string]interface{})
+	username, _ := autoRelogin["username"].(string)
+	passwordCipher, _ := autoRelogin["passwordCipher"].(string)
+	if strings.TrimSpace(username) == "" || strings.TrimSpace(passwordCipher) == "" {
+		return nil, "", errors.New("no saved login credentials")
+	}
+	password := DecryptPassword(passwordCipher)
+	if password == "" {
+		return nil, "", errors.New("saved password cannot be decrypted")
+	}
+
+	loginResult, err := adapter.Login(row.SiteURL, username, password, opt)
+	if err != nil {
+		return nil, "", err
+	}
+	if loginResult != nil && !loginResult.Success && AnalyzeCheckinFailure(loginResult.Message).Code == "TURNSTILE_REQUIRED" {
+		if siteKey := extractSiteKeyForRow(row); siteKey != "" && IsTurnstileSolverConfigured() {
+			if solvedToken, solveErr := SolveTurnstileIfConfigured(row.SiteURL, siteKey, opt); solveErr == nil && solvedToken != "" {
+				opt.TurnstileToken = &solvedToken
+				loginResult, err = adapter.Login(row.SiteURL, username, password, opt)
+			} else if solveErr != nil {
+				slog.Warn("Managed-session relogin Turnstile solver failed", "account_id", row.ID, "err", solveErr)
+			}
+		}
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if loginResult == nil || !loginResult.Success || strings.TrimSpace(loginResult.AccessToken) == "" {
+		message := "password login failed"
+		if loginResult != nil && strings.TrimSpace(loginResult.Message) != "" {
+			message = loginResult.Message
+		}
+		return nil, "", errors.New(message)
+	}
+
+	if loginResult.PlatformUserID > 0 {
+		cfg["platformUserId"] = loginResult.PlatformUserID
+	}
+	ApplyLoginManagedAuth(cfg, loginResult)
+	if strings.TrimSpace(loginResult.RefreshToken) != "" {
+		platform.SetSub2APIRefreshToken(cfg, loginResult.RefreshToken)
+	}
+	if loginResult.ExpiresAt > 0 {
+		platform.SetManagedTokenExpiresAt(cfg, platform.NormalizeEpochMillis(loginResult.ExpiresAt))
+	}
+	extraConfigBytes, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, "", fmt.Errorf("marshal relogin configuration: %w", err)
+	}
+	extraConfig := string(extraConfigBytes)
+	updates := map[string]interface{}{
+		"access_token": strings.TrimSpace(loginResult.AccessToken),
+		"extra_config": extraConfig,
+	}
+	if row.Status != nil && *row.Status == "expired" {
+		updates["status"] = "active"
+	}
+	if strings.EqualFold(row.SitePlatform, "sub2api") && strings.TrimSpace(loginResult.Username) != "" {
+		updates["username"] = strings.TrimSpace(loginResult.Username)
+	}
+	if err := db.UpdateAccount(row.ID, updates); err != nil {
+		return nil, "", fmt.Errorf("persist relogin credentials: %w", err)
+	}
+	return loginResult, extraConfig, nil
+}
+
 // Without force it is a no-op until the token enters its renewal window; with force
 // it always attempts a refresh, which is what makes recovery possible for accounts
 // whose expiry was never recorded. Both paths respect the per-account backoff: the
@@ -557,6 +642,16 @@ func refreshManagedSession(row db.AccountWithSite, opt *platform.RequestOption, 
 		return row.AccessToken, stringValue(row.ExtraConfig), false, err
 	}
 	latestExtraConfig := stringValue(latest.ExtraConfig)
+	if strings.EqualFold(latest.SitePlatform, "sub2api") {
+		var cfg map[string]interface{}
+		if err := json.Unmarshal([]byte(latestExtraConfig), &cfg); err == nil && platform.Sub2APIRefreshIsUncertain(cfg) {
+			state.credential = managedCredentialFingerprint(*latest)
+			state.credentialDead = true
+			return latest.AccessToken, latestExtraConfig, false,
+				newManagedRefreshWaitError(errManagedCredentialDead,
+					"Sub2API refresh outcome is uncertain; rebind with a fresh token pair or perform a new login", 0)
+		}
+	}
 
 	now := time.Now()
 	state.syncCredential(managedCredentialFingerprint(*latest))
@@ -634,12 +729,46 @@ func refreshManagedSession(row db.AccountWithSite, opt *platform.RequestOption, 
 			message = res.Message
 		}
 		if res != nil && res.CredentialDead {
-			message += "; the refresh credential is gone, a new login is required"
-			// Surface it: the account keeps failing until someone re-logs in, and the
-			// backoff means this is logged at most once per window.
-			_ = db.InsertEvent("account", "托管会话续期凭据失效",
+			if res.CredentialUncertain {
+				if strings.EqualFold(latest.SitePlatform, "sub2api") {
+					var cfg map[string]interface{}
+					if json.Unmarshal([]byte(latestExtraConfig), &cfg) == nil {
+						platform.MarkSub2APIRefreshUncertain(cfg)
+						if cfgBytes, marshalErr := json.Marshal(cfg); marshalErr == nil {
+							uncertainConfig := string(cfgBytes)
+							if persistErr := db.UpdateAccount(latest.ID, map[string]interface{}{"extra_config": uncertainConfig}); persistErr == nil {
+								latestExtraConfig = uncertainConfig
+								latest.ExtraConfig = &uncertainConfig
+							} else {
+								slog.Error("Failed to persist uncertain Sub2API refresh state", "account_id", latest.ID, "err", persistErr)
+							}
+						}
+					}
+				}
+				message += "; the one-time refresh outcome is uncertain, so automatic password login was skipped to avoid invalidating a possibly rotated session"
+			} else {
+				message += "; the refresh credential is gone, a new login is required"
+			}
+			_ = db.InsertEvent("account", "托管会话续期凭据失效或状态不明",
 				fmt.Sprintf("%s @ %s: %s", nullStr(latest.Username), latest.SiteName, message),
 				"error", &latest.ID, "account")
+
+			if !res.CredentialUncertain {
+				if reloginResult, reloginExtraConfig, reloginErr := reloginManagedSession(*latest, adapter, opt); reloginErr == nil && reloginResult != nil {
+					updated := *latest
+					updated.AccessToken = reloginResult.AccessToken
+					if reloginResult.Username != "" && strings.EqualFold(latest.SitePlatform, "sub2api") {
+						updated.Username = &reloginResult.Username
+					}
+					if reloginExtraConfig != "" {
+						updated.ExtraConfig = &reloginExtraConfig
+					}
+					state.recordSuccess(time.Now(), managedCredentialFingerprint(updated))
+					return reloginResult.AccessToken, reloginExtraConfig, true, nil
+				} else if reloginErr != nil {
+					message += "; automatic password login failed: " + reloginErr.Error()
+				}
+			}
 		}
 		failureKind := errManagedRefreshRetryable
 		if res != nil && res.CredentialDead {

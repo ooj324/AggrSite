@@ -607,8 +607,10 @@ func tryAutoRelogin(row db.AccountWithSite, adapter platform.Adapter, opt *platf
 				return ""
 			}
 		}
-		// Fall through to username/password relogin: platforms such as new-api-v1
-		// support it, and it is the only way back once the refresh credential is gone.
+		// The managed refresher already attempted password recovery for a dead
+		// refresh credential under the per-account lock. Never make a second login
+		// attempt from the reactive balance/check-in path in the same backoff window.
+		return ""
 	} else {
 		refreshRes, err := adapter.RefreshAuth(row.SiteURL, row.AccessToken, *row.ExtraConfig, opt)
 		if err == nil && refreshRes != nil && refreshRes.Success && refreshRes.AccessToken != "" {

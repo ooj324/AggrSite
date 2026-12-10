@@ -124,6 +124,43 @@ func TestSub2ApiRefreshAuthClassifiesEnvelopeReason(t *testing.T) {
 	}
 }
 
+func TestSub2ApiRefreshAuthMarksAmbiguousFailuresUncertain(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler func(http.ResponseWriter, *http.Request)
+	}{
+		{
+			name: "shield response",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte(`<html><script>var arg1='challenge';</script></html>`))
+			},
+		},
+		{
+			name: "incomplete success payload",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"access-new"}}`))
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(tc.handler))
+			defer server.Close()
+			adapter := &Sub2ApiAdapter{BaseAdapter: BaseAdapter{Name: "sub2api"}}
+			res, err := adapter.RefreshAuth(server.URL, "access-old", `{"sub2apiAuth":{"refreshToken":"refresh-old"}}`, nil)
+			if err != nil {
+				t.Fatalf("RefreshAuth returned error: %v", err)
+			}
+			if res == nil || !res.CredentialDead || !res.CredentialUncertain {
+				t.Fatalf("expected an uncertain dead credential, got %+v", res)
+			}
+		})
+	}
+}
+
 func TestSub2ApiRefreshAuthDoesNotReplayOnShieldResponse(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

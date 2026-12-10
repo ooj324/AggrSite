@@ -6,6 +6,27 @@ import (
 	"testing"
 )
 
+func TestSub2ApiRefreshStateCanBeMarkedAndCleared(t *testing.T) {
+	cfg := map[string]interface{}{}
+	MarkSub2APIRefreshUncertain(cfg)
+	if !Sub2APIRefreshIsUncertain(cfg) {
+		t.Fatal("expected refresh uncertainty marker")
+	}
+	SetSub2APIRefreshToken(cfg, " fresh-token ")
+	if Sub2APIRefreshIsUncertain(cfg) {
+		t.Fatal("setting a fresh refresh token must clear the uncertainty marker")
+	}
+	node, _ := cfg[Sub2APIAuthConfigKey].(map[string]interface{})
+	if node == nil || node[RefreshTokenKey] != "fresh-token" {
+		t.Fatalf("fresh refresh token was not normalized and stored: %#v", cfg)
+	}
+	MarkSub2APIRefreshUncertain(cfg)
+	ClearSub2APIRefreshToken(cfg)
+	if Sub2APIRefreshIsUncertain(cfg) {
+		t.Fatal("clearing the refresh token must also clear the uncertainty marker")
+	}
+}
+
 func TestBaseLoginExtractsTopLevelAccessToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

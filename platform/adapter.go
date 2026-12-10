@@ -32,8 +32,11 @@ type LoginResult struct {
 	AccessToken    string `json:"access_token"`
 	Username       string `json:"username"`
 	PlatformUserID int64  `json:"platform_user_id"`
+	RefreshToken   string `json:"refresh_token,omitempty"`  // Sub2API rotating refresh token
 	RefreshCookie  string `json:"refresh_cookie,omitempty"` // new-api fork: rotating refresh cookie value
-	ExpiresAt      int64  `json:"expires_at,omitempty"`     // access token expiry, unix millis
+	Requires2FA    bool   `json:"requires_2fa,omitempty"`
+	TempToken      string `json:"temp_token,omitempty"`
+	ExpiresAt      int64  `json:"expires_at,omitempty"` // access token expiry, unix millis
 }
 
 // UserInfo holds user information from upstream.
@@ -75,6 +78,10 @@ type RefreshResult struct {
 	// that a one-time rotation had an uncertain outcome and is unsafe to replay.
 	// Retrying cannot help safely: a new login is required.
 	CredentialDead bool
+	// CredentialUncertain means the refresh may have consumed a one-time token
+	// without returning its replacement. Do not automatically submit a password
+	// login for this transport/response failure.
+	CredentialUncertain bool
 }
 
 type RequestOption struct {
@@ -147,7 +154,7 @@ func (b *BaseAdapter) RefreshAuth(baseURL, accessToken, extraConfig string, opt 
 func (b *BaseAdapter) GenerateDashboardAccessToken(baseURL, accessToken string, platformUserID int64, opt *RequestOption) (string, error) {
 	url := fmt.Sprintf("%s/api/user/token", baseURL)
 	var res map[string]interface{}
-	
+
 	if IsCookieSessionToken(accessToken) {
 		usedCookie, err := fetchJSONWithSessionCookie(url, "GET", accessToken, platformUserID, nil, nil, &res, opt)
 		if usedCookie && err != nil {

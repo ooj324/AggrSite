@@ -200,6 +200,83 @@ func TestForceRefreshReturnsCredentialPersistedByAnotherWorker(t *testing.T) {
 	}
 }
 
+func TestTransientSub2ApiRefreshFailureDoesNotAttemptPasswordLogin(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			setupManagedScanTestDB(t)
+
+			refreshCalls := 0
+			loginCalls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/auth/refresh":
+					refreshCalls++
+					w.WriteHeader(status)
+					_, _ = w.Write([]byte(`{"code":` + jsonInt(int64(status)) + `,"reason":"TEMPORARY_FAILURE","message":"try later"}`))
+				case "/api/v1/auth/login":
+					loginCalls++
+					_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"unexpected","refresh_token":"unexpected"}}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+
+			cfg := map[string]interface{}{
+				"autoRelogin": map[string]interface{}{
+					"username":       "managed@example.com",
+					"passwordCipher": EncryptPassword("saved-password"),
+				},
+				"sub2apiAuth": map[string]interface{}{"refreshToken": "refresh-old"},
+			}
+			row := newManagedAccount(t, server.URL, mustMarshalConfig(t, cfg))
+			if _, _, _, err := ForceRefreshManagedSession(row, nil); err == nil {
+				t.Fatal("expected transient refresh failure")
+			}
+			if refreshCalls != 1 || loginCalls != 0 {
+				t.Fatalf("unexpected recovery requests: refresh=%d login=%d", refreshCalls, loginCalls)
+			}
+		})
+	}
+}
+
+func TestUncertainSub2ApiRefreshFailureSkipsPasswordLogin(t *testing.T) {
+	setupManagedScanTestDB(t)
+
+	refreshCalls := 0
+	loginCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auth/refresh":
+			refreshCalls++
+			_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"partial"}}`))
+		case "/api/v1/auth/login":
+			loginCalls++
+			_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"unexpected","refresh_token":"unexpected"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	cfg := map[string]interface{}{
+		"autoRelogin": map[string]interface{}{
+			"username":       "managed@example.com",
+			"passwordCipher": EncryptPassword("saved-password"),
+		},
+		"sub2apiAuth": map[string]interface{}{"refreshToken": "refresh-old"},
+	}
+	row := newManagedAccount(t, server.URL, mustMarshalConfig(t, cfg))
+	if _, _, _, err := ForceRefreshManagedSession(row, nil); err == nil || !isManagedRefreshCredentialDead(err) {
+		t.Fatalf("expected an uncertain credential state: %v", err)
+	}
+	if refreshCalls != 1 || loginCalls != 0 {
+		t.Fatalf("unexpected recovery requests: refresh=%d login=%d", refreshCalls, loginCalls)
+	}
+}
+
 func TestPermanentRefreshFailureSurvivesBackoffForAutoRelogin(t *testing.T) {
 	setupManagedScanTestDB(t)
 

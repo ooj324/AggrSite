@@ -584,6 +584,8 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
   });
   const [loading, setLoading] = useState(false);
   const [verifyLoading, setVerifyLoading] = useState(false);
+  const [loginTempToken, setLoginTempToken] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   // The managed refresh credential and its expiry rotate on the server every few
   // minutes, so the values this form was loaded with go stale while it is open.
   // Resubmitting them would overwrite a rotated credential with an old one, which
@@ -602,14 +604,12 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
   const isSub2Api = currentSite?.platform === 'sub2api';
   const isNewApiV1 = currentSite?.platform === 'new-api-v1';
   const isManagedSession = isSub2Api || isNewApiV1;
-  const loginSupported = !isSub2Api;
 
   useEffect(() => {
-    if (!loginSupported && mode === 'login') {
-      setMode('session');
-      setVerifyResult(null);
-    }
-  }, [loginSupported, mode]);
+    setVerifyResult(null);
+    setLoginTempToken('');
+    setTotpCode('');
+  }, [formData.site_id]);
 
   const handleVerify = async () => {
     const tokenToVerify = mode === 'apikey' ? formData.api_token.trim() : formData.access_token.trim();
@@ -702,14 +702,32 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
     setLoading(true);
     try {
       if (mode === 'login') {
-        // Login mode
-        const res = await api.post('/api/accounts/login', {
+        const loginPassword = formData.password;
+        const loginPayload = loginTempToken && isSub2Api ? {
           site_id: Number(formData.site_id),
-          username: formData.username,
-          password: formData.password,
-        });
-        const tokenCount = Number((res as any).tokenCount || 0);
-        if ((res as any).api_token_found) {
+          username,
+          password: loginPassword,
+          login_step: '2fa',
+          temp_token: loginTempToken,
+          totp_code: totpCode,
+        } : {
+          site_id: Number(formData.site_id),
+          username,
+          password: loginPassword,
+        };
+        const response = await api.post('/api/accounts/login', loginPayload) as any;
+        if (response?.requires_2fa) {
+          setLoginTempToken(response.temp_token || '');
+          setTotpCode('');
+          showAlert('此 Sub2API 账号需要两步验证，请输入当前 6 位验证码。');
+          setLoading(false);
+          return;
+        }
+        setLoginTempToken('');
+        setTotpCode('');
+        setFormData(prev => ({ ...prev, password: '' }));
+        const tokenCount = Number(response.tokenCount || 0);
+        if (response.api_token_found) {
           showAlert(tokenCount > 0 ? `成功登录并同步 ${tokenCount} 个 API 令牌！` : '成功登录并获取 API 令牌！');
         } else {
           showAlert('成功登录，但未找到活跃的 API 令牌。');
@@ -776,8 +794,7 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
         <div className="flex bg-black/5 dark:bg-white/5 p-1 rounded-xl mb-6">
           <button
             type="button"
-            disabled={!loginSupported}
-            onClick={() => { if (loginSupported) { setMode('login'); setVerifyResult(null); } }}
+            onClick={() => { setMode('login'); setLoginTempToken(''); setTotpCode(''); setFormData(prev => ({ ...prev, password: '' })); setVerifyResult(null); }}
             className={`flex-1 py-1.5 text-[13px] font-medium rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed ${mode === 'login' ? 'bg-surface text-primary shadow-sm font-semibold' : 'text-textMuted hover:text-textPrimary bg-transparent'}`}
           >
             账号密码
@@ -802,20 +819,23 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <select className={inputClass} value={formData.site_id} onChange={e => {
               const siteId = Number(e.target.value);
-              const nextSite = sites.find((s: Site) => s.id === siteId);
-              setFormData({ ...formData, site_id: siteId });
-              if (!account && nextSite?.platform === 'sub2api' && mode === 'login') {
-                setMode('session');
-              }
+              setFormData(prev => ({ ...prev, site_id: siteId, password: '' }));
               setVerifyResult(null);
+              setLoginTempToken('');
+              setTotpCode('');
             }}>
               {sites.map((s: Site) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
 
-            <input required={mode === 'login'} type="text" className={inputClass} value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} placeholder={`用户名 / 连接名称 ${mode !== 'login' ? '(可选)' : ''}`} disabled={!!account && mode === 'login'} />
+            <input required={mode === 'login'} type={mode === 'login' && isSub2Api ? 'email' : 'text'} className={inputClass} value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} placeholder={mode === 'login' && isSub2Api ? 'Sub2API 邮箱' : `用户名 / 连接名称 ${mode !== 'login' ? '(可选)' : ''}`} disabled={!!account && mode === 'login'} />
 
             {mode === 'login' ? (
-              <input required type="password" className={inputClass} value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} placeholder={account ? "密码 (用于重新登录)" : "密码"} />
+              <>
+                <input required type="password" className={inputClass} value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} placeholder={account ? "密码 (用于重新登录)" : "密码"} />
+                {loginTempToken && isSub2Api && (
+                  <input required type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} className={inputClass} value={totpCode} onChange={e => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6 位两步验证码" />
+                )}
+              </>
             ) : (
               <>
                 {mode === 'session' ? (
@@ -886,10 +906,7 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
           )}
 
           {mode === 'login' && (
-            <p className="text-[12px] text-textMuted mt-[-8px]">{account ? '重新登录后将更新 Token 及签到状态。密码将被加密存储。' : '密码用于自动刷新令牌。它将被加密存储。'}</p>
-          )}
-          {!loginSupported && (
-            <p className="text-[12px] text-textMuted mt-[-8px]">当前平台不支持账号密码登录，请使用 站点访问令牌 或 模型 API Key。</p>
+            <p className="text-[12px] text-textMuted mt-[-8px]">{isSub2Api ? 'Sub2API 使用邮箱登录；密码将加密保存，用于 refresh_token 失效后的自动重新登录。若账号启用了两步验证，请按提示输入动态验证码。' : account ? '重新登录后将更新 Token 及签到状态。密码将被加密存储。' : '密码用于自动刷新令牌。它将被加密存储。'}</p>
           )}
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-2">

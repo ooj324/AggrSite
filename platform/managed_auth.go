@@ -13,15 +13,74 @@ const (
 	// NewApiV1AuthConfigKey holds QuantumNous new-api refresh credentials.
 	NewApiV1AuthConfigKey = "newApiV1Auth"
 
-	TokenExpiresAtKey = "tokenExpiresAt"
-	RefreshTokenKey   = "refreshToken"
-	RefreshCookieKey  = "refreshCookie"
+	TokenExpiresAtKey   = "tokenExpiresAt"
+	RefreshTokenKey     = "refreshToken"
+	RefreshCookieKey    = "refreshCookie"
+	RefreshUncertainKey = "refreshUncertain"
 )
 
 // legacyExpiryNodes are pre-managedAuth locations that may still carry tokenExpiresAt.
 var legacyExpiryNodes = []string{Sub2APIAuthConfigKey, NewApiV1AuthConfigKey}
 
-// SetNewApiV1RefreshCookie stores the rotating refresh cookie used by new-api forks.
+func SetSub2APIRefreshToken(cfg map[string]interface{}, value string) {
+	if cfg == nil {
+		return
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		ClearSub2APIRefreshToken(cfg)
+		return
+	}
+	node, _ := cfg[Sub2APIAuthConfigKey].(map[string]interface{})
+	if node == nil {
+		node = make(map[string]interface{})
+	}
+	node[RefreshTokenKey] = value
+	delete(node, RefreshUncertainKey)
+	cfg[Sub2APIAuthConfigKey] = node
+}
+
+func ClearSub2APIRefreshToken(cfg map[string]interface{}) {
+	if cfg == nil {
+		return
+	}
+	node, ok := cfg[Sub2APIAuthConfigKey].(map[string]interface{})
+	if !ok || node == nil {
+		return
+	}
+	delete(node, RefreshTokenKey)
+	delete(node, RefreshUncertainKey)
+	if len(node) == 0 {
+		delete(cfg, Sub2APIAuthConfigKey)
+	} else {
+		cfg[Sub2APIAuthConfigKey] = node
+	}
+}
+
+func MarkSub2APIRefreshUncertain(cfg map[string]interface{}) {
+	if cfg == nil {
+		return
+	}
+	node, _ := cfg[Sub2APIAuthConfigKey].(map[string]interface{})
+	if node == nil {
+		node = make(map[string]interface{})
+	}
+	node[RefreshUncertainKey] = true
+	cfg[Sub2APIAuthConfigKey] = node
+}
+
+func Sub2APIRefreshIsUncertain(cfg map[string]interface{}) bool {
+	if cfg == nil {
+		return false
+	}
+	node, _ := cfg[Sub2APIAuthConfigKey].(map[string]interface{})
+	if node == nil {
+		return false
+	}
+	uncertain, _ := node[RefreshUncertainKey].(bool)
+	return uncertain
+}
+
 // The value may be pasted as a bare cookie value or as a full cookie / Set-Cookie
 // header, in which case the new_api_refresh value is extracted.
 func SetNewApiV1RefreshCookie(cfg map[string]interface{}, value string) {
