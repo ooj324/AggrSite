@@ -4,6 +4,7 @@ import (
 	"metapi/aggrsite/platform"
 	"metapi/aggrsite/service"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -14,6 +15,26 @@ func MountRoutes(r chi.Router) {
 	// Public ping endpoint
 	r.Get("/ping", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("pong"))
+	})
+
+	// Login probe: the only unauthenticated API route. It reports whether the
+	// supplied token is valid and never exposes any workspace data.
+	r.Post("/api/auth/check", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Token string `json:"token"`
+		}
+		_ = parseBody(r, &input)
+		ip := clientIP(r)
+		authorized, lockedOut := authenticateToken(ip, strings.TrimSpace(input.Token))
+		if lockedOut {
+			rejectLockedOutRequest(w)
+			return
+		}
+		if !authorized {
+			fail(w, http.StatusUnauthorized, "invalid token")
+			return
+		}
+		ok(w, map[string]interface{}{"valid": true})
 	})
 
 	// Protected API routes

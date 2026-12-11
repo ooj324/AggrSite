@@ -14,8 +14,8 @@ interface Props {
   onChanged: () => void;
 }
 
-const buttonClass = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-[12px] text-textPrimary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50';
-const inputClass = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-textPrimary focus:border-primary focus:outline-none';
+const buttonClass = 'btn btn-secondary btn-sm';
+const inputClass = 'form-input';
 
 export default function AccountDetails({ account, onClose, onChanged }: Props) {
   const [details, setDetails] = useState<AccountPlatformDetails | null>(null);
@@ -138,98 +138,97 @@ export default function AccountDetails({ account, onClose, onChanged }: Props) {
   const busy = loading || !!action;
 
   return (
-    <Modal title={`账号详情 · ${account.username || `Account #${account.id}`}`} onClose={onClose} maxWidth={980}>
-      <div className="max-h-[82vh] overflow-y-auto p-5 sm:p-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-[13px] text-textSecondary">
+    <Modal title={`账号详情 · ${account.username || `Account #${account.id}`}`} onClose={onClose} maxWidth={900}>
+      <div className="max-h-[80vh] space-y-4 overflow-y-auto p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-textSecondary">
             <span className="font-semibold text-textPrimary">{account.site_name}</span>
-            <span className="ml-2">{account.site_platform}</span>
-            {account.site_url && <a href={account.site_url} target="_blank" rel="noreferrer" className="ml-3 text-primary hover:underline">打开站点</a>}
+            <span className="rounded bg-borderLight px-1.5 py-0.5 text-[10px]">{account.site_platform}</span>
+            {account.site_url && <a href={account.site_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">打开站点</a>}
           </div>
           <button className={buttonClass} disabled={busy || needsSession} onClick={() => void runAction('refresh', async () => {
             setKeys({}); setVisible({});
             await loadDetails();
             onChanged();
           })}>
-            <RefreshCw size={14} className={action === 'refresh' ? 'animate-spin' : ''} /> 刷新账号信息
+            <RefreshCw size={12} className={action === 'refresh' ? 'animate-spin' : ''} />刷新信息
           </button>
         </div>
 
-        {needsSession && <p className="rounded-lg bg-warningSoft px-4 py-3 text-[13px] text-warning">查看平台用户信息和管理 API Key 需要面板会话，请从账号列表的“换绑”入口登录或绑定访问令牌。已有 API Key 仍可用于手动拉取模型。</p>}
-        {error && <div role="alert" className="rounded-lg bg-dangerSoft px-4 py-3 text-[13px] text-danger whitespace-pre-wrap break-words">{error}</div>}
-        {notice && <div role="status" className="rounded-lg bg-successSoft px-4 py-3 text-[13px] text-success">{notice}</div>}
-        {loading && <div className="py-6 text-center text-[13px] text-textMuted">正在读取上游账号信息…</div>}
+        {needsSession && <p className="rounded-md bg-warningSoft px-3 py-2 text-[11px] text-warning">查看平台用户信息和管理 API Key 需要面板会话，请从账户列表的“换绑”入口登录。已有 API Key 仍可拉取模型。</p>}
+        {error && <div role="alert" className="whitespace-pre-wrap break-words rounded-md bg-dangerSoft px-3 py-2 text-[11px] text-danger">{error}</div>}
+        {notice && <div role="status" className="rounded-md bg-successSoft px-3 py-2 text-[11px] text-success">{notice}</div>}
+        {loading && <div className="py-4 text-center text-[11px] text-textMuted">正在读取上游账号信息…</div>}
 
-        <section className="space-y-3" aria-label="平台账号信息">
-          <h3 className="text-[15px] font-semibold text-textPrimary">平台账号</h3>
-          {details?.infoError && <p className="text-[13px] text-warning">{details.infoError}</p>}
-          <dl className="grid grid-cols-2 gap-4 rounded-xl border border-border bg-background p-4 sm:grid-cols-4 text-[13px]">
-            <div><dt className="text-textMuted">用户名</dt><dd className="mt-1 break-words text-textPrimary">{info?.userInfo?.display_name || info?.userInfo?.username || account.username || '—'}</dd></div>
-            <div><dt className="text-textMuted">邮箱</dt><dd className="mt-1 break-all text-textPrimary">{info?.userInfo?.email || '—'}</dd></div>
-            <div><dt className="text-textMuted">当前用户组</dt><dd className="mt-1 text-textPrimary">{info?.currentGroup || (isSub2 ? '由 API Key 分组决定' : '上游未提供')}</dd></div>
-            <div><dt className="text-textMuted">余额</dt><dd className="mt-1 font-mono text-textPrimary">{info?.balance ? `$${info.balance.balance.toFixed(4)}` : '—'}</dd></div>
+        <section aria-label="平台账号信息">
+          <h3 className="mb-2 text-[12px] font-semibold text-textPrimary">平台账号</h3>
+          {details?.infoError && <p className="mb-2 text-[11px] text-warning">{details.infoError}</p>}
+          <dl className="grid grid-cols-2 gap-3 rounded-md border border-border bg-background p-3 text-[11px] sm:grid-cols-4">
+            <div><dt className="text-textMuted">用户名</dt><dd className="mt-0.5 break-words text-textPrimary">{info?.userInfo?.display_name || info?.userInfo?.username || account.username || '—'}</dd></div>
+            <div><dt className="text-textMuted">邮箱</dt><dd className="mt-0.5 break-all text-textPrimary">{info?.userInfo?.email || '—'}</dd></div>
+            <div><dt className="text-textMuted">当前分组</dt><dd className="mt-0.5 text-textPrimary">{info?.currentGroup || (isSub2 ? '由 API Key 分组决定' : '上游未提供')}</dd></div>
+            <div><dt className="text-textMuted">余额</dt><dd className="mt-0.5 font-mono text-textPrimary">{info?.balance ? `$${info.balance.balance.toFixed(4)}` : '—'}</dd></div>
           </dl>
-          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
             <span className="text-textMuted">可用分组</span>
-            {groups.map(item => <span key={item.id} title={`分组 ID：${item.id}`} className="rounded-md bg-primary/10 px-2 py-1 text-primary">{item.name}</span>)}
-            {!loading && groups.length === 0 && <span className="text-textMuted">暂无可用分组</span>}
+            {groups.map(item => <span key={item.id} title={`分组 ID：${item.id}`} className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">{item.name}</span>)}
+            {!loading && groups.length === 0 && <span className="text-textMuted">暂无</span>}
           </div>
-          {info?.groupsError && <p className="text-[13px] text-warning">{info.groupsError}</p>}
+          {info?.groupsError && <p className="mt-1 text-[11px] text-warning">{info.groupsError}</p>}
         </section>
 
-        <section className="space-y-3" aria-label="API Key 管理">
-          <h3 className="flex items-center gap-2 text-[15px] font-semibold text-textPrimary"><Key size={16} /> API Key <span className="text-[12px] font-normal text-textMuted">{tokens.length} 个</span></h3>
-          <form className="grid items-end gap-3 rounded-xl border border-border p-4 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event => { event.preventDefault(); handleCreate(); }}>
-            <label className="text-[12px] text-textSecondary">名称
+        <section aria-label="API Key 管理">
+          <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-textPrimary"><Key size={13} />API Key<span className="font-normal text-textMuted">{tokens.length} 个</span></h3>
+          <form className="mb-2 grid items-end gap-2 rounded-md border border-border p-2.5 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event => { event.preventDefault(); handleCreate(); }}>
+            <label className="text-[10px] text-textSecondary">名称
               <input className={`${inputClass} mt-1`} value={name} onChange={event => setName(event.target.value)} placeholder="例如：日常调用" maxLength={50} required disabled={busy || needsSession} />
             </label>
-            <label className="text-[12px] text-textSecondary">分组
+            <label className="text-[10px] text-textSecondary">分组
               <select className={`${inputClass} mt-1`} value={group} onChange={event => setGroup(event.target.value)} disabled={busy || needsSession}>
-                <option value="">{isSub2 ? '不绑定分组' : '使用账号默认组'}</option>
+                <option value="">{isSub2 ? '不绑定分组' : '账号默认组'}</option>
                 {groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
-            <button type="submit" className={`${buttonClass} bg-primary text-white hover:bg-primaryHover`} disabled={busy || needsSession || !name.trim()}><Plus size={14} />{action === 'create' ? '创建中…' : '创建 Key'}</button>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={busy || needsSession || !name.trim()}><Plus size={12} />{action === 'create' ? '创建中…' : '创建'}</button>
           </form>
-          {details?.tokensError ? <p className="text-[13px] text-warning">{details.tokensError}</p> : (
-            <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="data-table min-w-[620px]">
-                <thead><tr><th>名称 / ID</th><th>分组</th><th>状态</th><th>密钥</th><th>操作</th></tr></thead>
+          {details?.tokensError ? <p className="text-[11px] text-warning">{details.tokensError}</p> : (
+            <div className="overflow-x-auto rounded-md border border-border">
+              <table className="data-table min-w-[560px]">
+                <thead><tr><th>名称 / ID</th><th>分组</th><th>状态</th><th>密钥</th><th className="w-24">操作</th></tr></thead>
                 <tbody>
                   {tokens.map(token => <tr key={token.id || token.name}>
-                    <td><div className="font-medium text-textPrimary">{token.name}</div><div className="mt-1 text-[11px] text-textMuted">#{token.id || '未知'}</div></td>
+                    <td><div className="font-medium text-textPrimary">{token.name}</div><div className="mt-0.5 text-[10px] text-textMuted">#{token.id || '未知'}</div></td>
                     <td>{groups.find(item => item.id === token.tokenGroup)?.name || token.tokenGroup || '默认'}</td>
                     <td><span className={token.enabled ? 'text-success' : 'text-textMuted'}>{token.enabled ? '可用' : '已停用'}</span></td>
-                    <td className="max-w-[260px]"><code className="select-all break-all text-[12px]">{visible[token.id] ? keys[token.id] : '••••••••••••••••'}</code></td>
-                    <td><div className="flex items-center gap-1">
-                      <button type="button" className={buttonClass} title={visible[token.id] ? '隐藏完整 API Key' : '显示完整 API Key'} aria-label={visible[token.id] ? '隐藏完整 API Key' : '显示完整 API Key'} disabled={busy || !token.canReveal} onClick={() => handleReveal(token)}>{visible[token.id] ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-                      <button type="button" className={buttonClass} title="复制 API Key" aria-label="复制 API Key" disabled={busy || !token.canReveal} onClick={() => handleCopy(token)}><Copy size={14} /></button>
-                      <button type="button" className={`${buttonClass} text-danger`} title="删除上游 API Key" aria-label="删除上游 API Key" disabled={busy || !token.id} onClick={() => handleDelete(token)}><Trash2 size={14} /></button>
+                    <td className="max-w-[220px]"><code className="select-all break-all text-[11px]">{visible[token.id] ? keys[token.id] : '••••••••••••'}</code></td>
+                    <td><div className="flex items-center gap-0.5">
+                      <button type="button" className="icon-button !h-6 !w-6" title={visible[token.id] ? '隐藏' : '显示'} aria-label={visible[token.id] ? '隐藏完整 API Key' : '显示完整 API Key'} disabled={busy || !token.canReveal} onClick={() => handleReveal(token)}>{visible[token.id] ? <EyeOff size={12} /> : <Eye size={12} />}</button>
+                      <button type="button" className="icon-button !h-6 !w-6" title="复制" aria-label="复制 API Key" disabled={busy || !token.canReveal} onClick={() => handleCopy(token)}><Copy size={12} /></button>
+                      <button type="button" className="icon-button !h-6 !w-6 hover:!text-danger" title="删除" aria-label="删除上游 API Key" disabled={busy || !token.id} onClick={() => handleDelete(token)}><Trash2 size={12} /></button>
                     </div></td>
                   </tr>)}
-                  {!loading && tokens.length === 0 && <tr><td colSpan={5} className="text-center text-textMuted">暂无 API Key，可在上方创建</td></tr>}
+                  {!loading && tokens.length === 0 && <tr><td colSpan={5} className="text-center text-textMuted">暂无 API Key</td></tr>}
                 </tbody>
               </table>
             </div>
           )}
         </section>
 
-        <section className="space-y-3" aria-label="手动拉取模型">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-[15px] font-semibold text-textPrimary">模型 <span className="text-[12px] font-normal text-textMuted">{models.length} 个</span></h3>
-            <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="选择用于拉取模型的 API Key" className={`${inputClass} !w-auto max-w-[240px]`} value={modelTokenId} disabled={busy} onChange={event => setModelTokenId(event.target.value)}>
-                <option value="">默认 API Key / 当前会话</option>
-                {tokens.filter(token => token.enabled && token.id).map(token => <option key={token.id} value={token.id}>{token.name} · {groups.find(item => item.id === token.tokenGroup)?.name || token.tokenGroup || '默认组'}</option>)}
+        <section aria-label="可用模型">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[12px] font-semibold text-textPrimary">模型<span className="ml-1 font-normal text-textMuted">{models.length} 个</span>{details?.modelsAt && <span className="ml-2 text-[10px] font-normal text-textMuted">上次拉取 {new Date(details.modelsAt).toLocaleString('zh-CN')}</span>}</h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <select aria-label="选择用于拉取模型的 API Key" className="form-input !w-auto max-w-[200px]" value={modelTokenId} disabled={busy} onChange={event => setModelTokenId(event.target.value)}>
+                <option value="">默认 API Key</option>
+                {tokens.filter(token => token.enabled && token.id).map(token => <option key={token.id} value={token.id}>{token.name}</option>)}
               </select>
-              <button type="button" className={buttonClass} disabled={busy} onClick={handleSyncModels}><RefreshCw size={14} className={action === 'models' ? 'animate-spin' : ''} />{action === 'models' ? '拉取中…' : '手动拉取模型'}</button>
+              <button type="button" className={buttonClass} disabled={busy} onClick={handleSyncModels}><RefreshCw size={12} className={action === 'models' ? 'animate-spin' : ''} />{action === 'models' ? '拉取中…' : '拉取模型'}</button>
             </div>
           </div>
-          {details?.modelsAt && <p className="text-[12px] text-textMuted">上次拉取：{new Date(details.modelsAt).toLocaleString('zh-CN')}</p>}
-          {models.length > 0 && <input aria-label="搜索模型" className={inputClass} value={modelQuery} onChange={event => setModelQuery(event.target.value)} placeholder="搜索模型名称" />}
-          <div className="flex max-h-[220px] flex-wrap gap-2 overflow-y-auto rounded-xl border border-border bg-background p-4">
-            {filteredModels.map(model => <code key={model} className="rounded-md border border-border bg-surface px-2 py-1 text-[12px] text-textSecondary break-all">{model}</code>)}
-            {filteredModels.length === 0 && <p className="text-[13px] text-textMuted">{models.length ? '没有匹配的模型' : '点击“手动拉取模型”读取可用模型'}</p>}
+          {models.length > 0 && <input aria-label="搜索模型" className={`${inputClass} mb-2`} value={modelQuery} onChange={event => setModelQuery(event.target.value)} placeholder="搜索模型名称" />}
+          <div className="flex max-h-[180px] flex-wrap gap-1.5 overflow-y-auto rounded-md border border-border bg-background p-2.5">
+            {filteredModels.map(model => <code key={model} className="break-all rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-textSecondary">{model}</code>)}
+            {filteredModels.length === 0 && <p className="text-[11px] text-textMuted">{models.length ? '没有匹配的模型' : '点击“拉取模型”读取可用模型'}</p>}
           </div>
         </section>
       </div>

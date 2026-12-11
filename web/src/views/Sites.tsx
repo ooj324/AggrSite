@@ -4,7 +4,7 @@ import type { Site } from '../api';
 import { Activity, Check, ExternalLink, Globe2, Layers3, Plus, ShieldCheck, Trash2, Wallet, X } from 'lucide-react';
 import { EmptyState, PageHeader, SearchInput, StatusBadge, SummaryStrip, TableSkeleton } from '../components/ui';
 import { Modal } from '../components/Modal';
-import { useAlert } from '../components/AlertProvider';
+import { useAlert } from '../components/AlertContext';
 
 const guessPlatformFromUrl = (url: string) => {
   const lowerUrl = url.toLowerCase();
@@ -93,11 +93,10 @@ export default function Sites() {
 
   const siteBalance = sites.reduce((total, site) => total + (site.total_balance || 0), 0);
   const selectedAll = filteredSites.length > 0 && filteredSites.every(site => selectedIds.includes(site.id));
-  const clearFilters = () => { setSearchQuery(''); setFilterPlatform('all'); setSelectedIds([]); };
 
   return (
     <div className="animate-fade-in">
-      <PageHeader eyebrow="CONNECTED PLATFORMS" title="站点管理" description="把分散的平台连接起来，让每一笔余额都有归处。" actions={<button onClick={() => openEdit()} className="btn btn-primary"><Plus size={15} />添加站点</button>} />
+      <PageHeader title="站点管理" actions={<button onClick={() => openEdit()} className="btn btn-primary"><Plus size={13} />添加站点</button>} />
       <SummaryStrip items={[
         { label: '已接入站点', value: loading ? '—' : sites.length, icon: Globe2 },
         { label: '已启用', value: loading ? '—' : sites.filter(site => site.status === 'active').length, icon: ShieldCheck, tone: 'tone-success' },
@@ -109,39 +108,40 @@ export default function Sites() {
           <SearchInput value={searchQuery} onChange={value => { setSearchQuery(value); setSelectedIds([]); }} placeholder="搜索站点名称、地址或平台…" label="搜索站点" />
           <select className="filter-select" aria-label="筛选平台" value={filterPlatform} onChange={event => { setFilterPlatform(event.target.value); setSelectedIds([]); }}><option value="all">所有平台</option>{platforms.map(platform => <option key={platform} value={platform}>{platform}</option>)}</select>
         </div>
-        <div className="segmented-control" role="group" aria-label="站点排序">
-          <button type="button" className={sortBy === 'custom' ? 'is-active' : ''} aria-pressed={sortBy === 'custom'} onClick={() => setSortBy('custom')}>默认排序</button>
-          <button type="button" className={sortBy === 'balance' ? 'is-active' : ''} aria-pressed={sortBy === 'balance'} onClick={() => setSortBy('balance')}>按余额排序</button>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] text-textMuted">共 {filteredSites.length} 个</span>
+          <div className="segmented-control" role="group" aria-label="站点排序">
+            <button type="button" className={sortBy === 'custom' ? 'is-active' : ''} aria-pressed={sortBy === 'custom'} onClick={() => setSortBy('custom')}>默认</button>
+            <button type="button" className={sortBy === 'balance' ? 'is-active' : ''} aria-pressed={sortBy === 'balance'} onClick={() => setSortBy('balance')}>余额</button>
+          </div>
         </div>
       </div>
       {selectedIds.length > 0 && <div className="batch-bar">
-        <span className="flex items-center gap-2 font-semibold">已选择 {selectedIds.length} 个站点<button type="button" onClick={() => setSelectedIds([])} aria-label="清除站点选择" className="ml-1 rounded p-1 hover:bg-primary/10"><X size={14} /></button></span>
+        <span className="flex items-center gap-1.5 font-semibold">已选 {selectedIds.length} 个<button type="button" onClick={() => setSelectedIds([])} aria-label="清除站点选择" className="rounded p-0.5 hover:bg-primary/10"><X size={12} /></button></span>
         <div className="batch-actions">
           {[["enable", '启用'], ["disable", '禁用'], ["enableSystemProxy", '开系统代理'], ["disableSystemProxy", '关系统代理']].map(([action, label]) => <button key={action} type="button" disabled={batchLoading} onClick={() => void handleBatchAction(action)} className="btn btn-secondary btn-sm">{label}</button>)}
-          <button type="button" disabled={batchLoading} onClick={() => void handleBatchAction('delete')} className="btn btn-danger btn-sm"><Trash2 size={13} />删除</button>
+          <button type="button" disabled={batchLoading} onClick={() => void handleBatchAction('delete')} className="btn btn-danger btn-sm"><Trash2 size={12} />删除</button>
         </div>
       </div>}
       <section className="panel" aria-label="站点列表">
-        {loading ? <TableSkeleton columns={8} /> : <>
-          {filteredSites.length > 0 ? <div className="overflow-x-auto"><table className="data-table min-w-[1080px]" aria-label="已连接的 API 站点">
+        {loading ? <TableSkeleton columns={6} /> : <>
+          {filteredSites.length > 0 ? <div className="overflow-x-auto"><table className="data-table min-w-[860px]" aria-label="已连接的 API 站点">
             <thead><tr>
-              <th className="w-10 text-center"><input type="checkbox" aria-label="选择当前筛选中的所有站点" checked={selectedAll} onChange={event => setSelectedIds(event.target.checked ? filteredSites.map(site => site.id) : [])} /></th>
-              <th>站点 / 地址</th><th>签到页面</th><th>可用余额</th><th>状态</th><th>代理与权重</th><th>平台</th><th>创建时间</th><th className="text-center w-28">操作</th>
+              <th className="w-9 text-center"><input type="checkbox" aria-label="选择当前筛选中的所有站点" checked={selectedAll} onChange={event => setSelectedIds(event.target.checked ? filteredSites.map(site => site.id) : [])} /></th>
+              <th>站点 / 平台</th><th>可用余额</th><th>状态</th><th>网络</th><th>签到</th><th className="text-center w-24">操作</th>
             </tr></thead>
             <tbody>{filteredSites.map(site => <tr key={site.id} className={selectedIds.includes(site.id) ? '!bg-primary/5' : ''}>
               <td className="text-center"><input type="checkbox" aria-label={`选择站点 ${site.name}`} checked={selectedIds.includes(site.id)} onChange={event => setSelectedIds(previous => event.target.checked ? [...new Set([...previous, site.id])] : previous.filter(id => id !== site.id))} /></td>
-              <td><div className="site-identity"><span className={`site-avatar variant-${site.id % 5}`}>{site.name.slice(0, 1)}</span><div><a href={site.url} target="_blank" rel="noopener noreferrer" className="site-name inline-flex items-center gap-1.5 hover:text-primary">{site.name}<ExternalLink size={10} className="text-textMuted" /></a><div className="site-domain" title={site.url}>{site.url.replace(/^https?:\/\//, '')}</div></div></div></td>
-              <td><a className="inline-flex max-w-40 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-textSecondary hover:bg-primary/10 hover:text-primary" href={site.external_checkin_url || site.url} target="_blank" rel="noopener noreferrer" title={site.external_checkin_url || site.url}><span className="max-w-[125px] truncate">{site.external_checkin_url ? '自定义签到页' : '平台首页'}</span><ExternalLink size={10} /></a></td>
-              <td className="money whitespace-nowrap text-[13px] font-semibold">${(site.total_balance || 0).toFixed(2)}</td>
-              <td><button type="button" className="text-left" onClick={() => void handleToggleStatus(site)} title="点击切换状态" aria-label={`切换站点 ${site.name} 状态`}><StatusBadge tone={site.status === 'active' ? 'success' : 'neutral'}>{site.status === 'active' ? '已启用' : '已禁用'}</StatusBadge></button></td>
-              <td><div className="flex flex-col gap-1.5"><StatusBadge tone={site.use_system_proxy || site.proxy_url ? 'primary' : 'neutral'}>{site.use_system_proxy ? '系统代理' : site.proxy_url ? '独立代理' : '直连'}</StatusBadge><span className="text-[10px] text-textMuted">权重 {site.sort_order || 0}</span></div></td>
-              <td><StatusBadge tone="neutral" dot={false}>{site.platform}</StatusBadge></td>
-              <td className="whitespace-nowrap text-[11px] text-textSecondary">{site.created_at ? new Date(site.created_at).toLocaleDateString() : '—'}</td>
-              <td><div className="flex items-center justify-center gap-1.5"><button type="button" disabled={pinging === site.id} onClick={() => void handlePing(site)} className="icon-button !h-8 !w-8 hover:!text-info" title="测试站点连通性" aria-label={`测试 ${site.name} 连通性`}>{pinging === site.id ? <span className="button-spinner" /> : <Activity size={15} />}</button><button type="button" onClick={() => openEdit(site)} className="icon-button !h-8 !w-8 hover:!text-primary" title="编辑站点" aria-label={`编辑 ${site.name}`}><Layers3 size={15} /></button><button type="button" onClick={() => void handleDelete(site.id)} className="icon-button !h-8 !w-8 hover:!text-danger" title="删除站点" aria-label={`删除 ${site.name}`}><Trash2 size={15} /></button></div></td>
+              <td><div className="site-identity"><span className={`site-avatar variant-${site.id % 5}`}>{site.name.slice(0, 1)}</span><div className="min-w-0"><a href={site.url} target="_blank" rel="noopener noreferrer" className="site-name inline-flex items-center gap-1 hover:text-primary">{site.name}<ExternalLink size={9} className="text-textMuted" /></a><div className="site-domain" title={site.url}>{site.platform} · {site.url.replace(/^https?:\/\//, '')}</div></div></div></td>
+              <td className="money whitespace-nowrap text-[12px] font-semibold">${(site.total_balance || 0).toFixed(2)}</td>
+              <td><button type="button" onClick={() => void handleToggleStatus(site)} title="点击切换状态" aria-label={`切换站点 ${site.name} 状态`}><StatusBadge tone={site.status === 'active' ? 'success' : 'neutral'}>{site.status === 'active' ? '已启用' : '已禁用'}</StatusBadge></button></td>
+              <td><div className="flex items-center gap-1.5"><StatusBadge tone={site.use_system_proxy || site.proxy_url ? 'primary' : 'neutral'} dot={false}>{site.use_system_proxy ? '系统代理' : site.proxy_url ? '独立代理' : '直连'}</StatusBadge><span className="text-[10px] text-textMuted">权重 {site.sort_order || 0}</span></div></td>
+              <td>{site.external_checkin_url ? <a className="inline-flex items-center gap-1 text-[10px] text-primary hover:underline" href={site.external_checkin_url} target="_blank" rel="noopener noreferrer" title={site.external_checkin_url}>自定义页<ExternalLink size={9} /></a> : <span className="text-[10px] text-textMuted">平台默认</span>}</td>
+              <td><div className="flex items-center justify-center gap-1"><button type="button" disabled={pinging === site.id} onClick={() => void handlePing(site)} className="icon-button !h-7 !w-7 hover:!text-info" title="测试站点连通性" aria-label={`测试 ${site.name} 连通性`}>{pinging === site.id ? <span className="button-spinner" /> : <Activity size={13} />}</button><button type="button" onClick={() => openEdit(site)} className="icon-button !h-7 !w-7 hover:!text-primary" title="编辑站点" aria-label={`编辑 ${site.name}`}><Layers3 size={13} /></button><button type="button" onClick={() => void handleDelete(site.id)} className="icon-button !h-7 !w-7 hover:!text-danger" title="删除站点" aria-label={`删除 ${site.name}`}><Trash2 size={13} /></button></div></td>
             </tr>)}</tbody>
-          </table></div> : <EmptyState icon={Globe2} title={sites.length ? '没有匹配的站点' : '连接您的第一个站点'} description={sites.length ? '尝试其他关键词或平台筛选条件。' : '添加 API 平台，开始集中管理账户与余额。'} action={<button type="button" className={`btn ${sites.length ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={() => { if (sites.length) clearFilters(); else openEdit(); }}><Plus size={14} />{sites.length ? '清除筛选' : '添加站点'}</button>} />}
+          </table></div> : <EmptyState icon={Globe2} title={sites.length ? '没有匹配的站点' : '连接您的第一个站点'} description={sites.length ? '尝试其他关键词或平台筛选条件。' : '添加 API 平台，开始集中管理账户与余额。'} action={<button type="button" className={`btn ${sites.length ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={() => { if (sites.length) { setSearchQuery(''); setFilterPlatform('all'); } else openEdit(); }}><Plus size={12} />{sites.length ? '清除筛选' : '添加站点'}</button>} />}
         </>}
-        <div className="table-footer"><span>显示 {filteredSites.length} 个站点，共 {sites.length} 个</span><span className="flex items-center gap-1.5"><Check size={12} />管理平台连接与网络配置</span></div>
+        <div className="table-footer"><span>显示 {filteredSites.length} / {sites.length} 个站点</span><span className="flex items-center gap-1"><Check size={11} />点击状态可切换启用</span></div>
       </section>
       {showModal && <SiteModal site={editingSite} platforms={platforms} onClose={() => setShowModal(false)} onSaved={() => { setShowModal(false); void loadData(); }} />}
     </div>
@@ -174,8 +174,8 @@ function SiteModal({ site, platforms, onClose, onSaved }: any) {
   const [loading, setLoading] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [pinging, setPinging] = useState(false);
-  const inputClass = 'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-[12px] text-textPrimary outline-none transition-colors focus:border-primary';
-  const labelClass = 'field-label mb-1.5 block';
+  const inputClass = 'form-input';
+  const labelClass = 'field-label mb-1';
   const updateField = (field: string, value: unknown) => setFormData(previous => ({ ...previous, [field]: value }));
 
   const handleDetect = async () => {
@@ -213,26 +213,25 @@ function SiteModal({ site, platforms, onClose, onSaved }: any) {
   };
 
   return <Modal title={site ? '编辑站点' : '添加站点'} onClose={onClose}>
-    <form id="site-form" className="flex flex-col gap-5 p-5 sm:p-6" onSubmit={event => void handleSubmit(event)}>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <form id="site-form" className="flex flex-col gap-3 p-4" onSubmit={event => void handleSubmit(event)}>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label><span className={labelClass}>站点名称</span><input required maxLength={100} autoComplete="organization" className={inputClass} value={formData.name} onChange={event => updateField('name', event.target.value)} placeholder="例如：我的 API 服务" /></label>
         <label><span className={labelClass}>平台类型</span><select required className={inputClass} value={formData.platform} onChange={event => updateField('platform', event.target.value)}><option value="" disabled>选择平台类型</option>{platforms.map((platform: string) => <option key={platform} value={platform}>{platform}</option>)}</select></label>
-        <div className="sm:col-span-2"><label htmlFor="site-url" className={labelClass}>站点 URL</label><div className="flex flex-wrap gap-2"><input id="site-url" required type="url" className={`${inputClass} min-w-[180px] flex-1`} value={formData.url} onChange={event => { const url = event.target.value; updateField('url', url); const platform = guessPlatformFromUrl(url); if (platform) updateField('platform', platform); }} placeholder="https://api.example.com" /><button type="button" onClick={() => void handleDetect()} disabled={detecting} className="btn btn-secondary btn-sm">{detecting ? <span className="button-spinner" /> : <Layers3 size={13} />}{detecting ? '识别中' : '自动识别'}</button><button type="button" onClick={() => void handlePing()} disabled={pinging} className="btn btn-secondary btn-sm">{pinging ? <span className="button-spinner" /> : <Activity size={13} />}{pinging ? '测试中' : '测试连通'}</button></div></div>
+        <div className="sm:col-span-2"><label htmlFor="site-url" className={labelClass}>站点 URL</label><div className="flex flex-wrap gap-1.5"><input id="site-url" required type="url" className={`${inputClass} min-w-[160px] flex-1`} value={formData.url} onChange={event => { const url = event.target.value; updateField('url', url); const platform = guessPlatformFromUrl(url); if (platform) updateField('platform', platform); }} placeholder="https://api.example.com" /><button type="button" onClick={() => void handleDetect()} disabled={detecting} className="btn btn-secondary btn-sm">{detecting ? <span className="button-spinner" /> : <Layers3 size={12} />}{detecting ? '识别中' : '识别'}</button><button type="button" onClick={() => void handlePing()} disabled={pinging} className="btn btn-secondary btn-sm">{pinging ? <span className="button-spinner" /> : <Activity size={12} />}{pinging ? '测试中' : '测试'}</button></div></div>
         <label><span className={labelClass}>连接状态</span><select className={inputClass} value={formData.status} onChange={event => updateField('status', event.target.value)}><option value="active">已启用</option><option value="disabled">已禁用</option></select></label>
         <label><span className={labelClass}>独立代理 URL</span><input type="url" className={inputClass} value={formData.proxy_url} onChange={event => updateField('proxy_url', event.target.value)} placeholder="可选，如 http://127.0.0.1:7890" /></label>
-        {!useAdvancedCheckin && <label className="sm:col-span-2"><span className={labelClass}>自定义签到页面 URL <span className="font-normal text-textMuted">可选</span></span><input type="url" className={inputClass} value={formData.external_checkin_url} onChange={event => updateField('external_checkin_url', event.target.value)} placeholder="默认使用站点主页" /></label>}
-        <label className="sm:col-span-2"><span className={labelClass}>Cloudflare Turnstile Site Key <span className="font-normal text-textMuted">可选</span></span><input className={inputClass} value={formData.turnstile_site_key} onChange={event => updateField('turnstile_site_key', event.target.value)} placeholder="站点需要验证码时填写" /></label>
+        <label className="sm:col-span-2"><span className={labelClass}>Cloudflare Turnstile Site Key</span><input className={inputClass} value={formData.turnstile_site_key} onChange={event => updateField('turnstile_site_key', event.target.value)} placeholder="可选，站点需要验证码时填写" /></label>
       </div>
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-background p-3"><input type="checkbox" checked={useAdvancedCheckin} onChange={event => { setUseAdvancedCheckin(event.target.checked); if (event.target.checked && !advCheckin.url) setAdvCheckin(previous => ({ ...previous, url: formData.external_checkin_url || formData.url })); }} /><span className="text-[12px] font-medium">配置高级签到请求<span className="mt-1 block text-[10px] font-normal leading-relaxed text-textMuted">自定义 HTTP 方法、认证请求头和请求体。</span></span></label>
-      {useAdvancedCheckin && <section className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4" aria-label="高级签到配置">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[105px_1fr]"><label><span className={labelClass}>请求方法</span><select className={inputClass} value={advCheckin.method} onChange={event => setAdvCheckin(previous => ({ ...previous, method: event.target.value }))}>{['POST', 'GET', 'PUT', 'PATCH'].map(method => <option key={method}>{method}</option>)}</select></label><label><span className={labelClass}>签到目标 URL</span><input required type="url" className={inputClass} value={advCheckin.url} onChange={event => setAdvCheckin(previous => ({ ...previous, url: event.target.value }))} placeholder="https://api.example.com/api/user/checkin" /></label></div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label><span className={labelClass}>认证 Header 名称</span><input className={inputClass} value={advCheckin.auth_header} onChange={event => setAdvCheckin(previous => ({ ...previous, auth_header: event.target.value }))} placeholder="Authorization（none 禁用）" /></label><label><span className={labelClass}>认证前缀</span><input className={inputClass} value={advCheckin.auth_prefix} onChange={event => setAdvCheckin(previous => ({ ...previous, auth_prefix: event.target.value }))} placeholder="Bearer " /></label></div>
-        <p className="m-0 text-[10px] leading-relaxed text-textMuted">请求认证信息将使用关联账户的签到凭据。 POST / PUT / PATCH 可填写 JSON 请求体；填写 <code>none</code> 表示不发送请求体。</p>
-        <label><span className={labelClass}>请求体 JSON <span className="font-normal text-textMuted">可选</span></span><textarea rows={3} className={`${inputClass} resize-y font-mono`} value={advCheckin.body} onChange={event => setAdvCheckin(previous => ({ ...previous, body: event.target.value }))} placeholder={'留空默认使用 {}\nnone 表示空请求体'} /></label>
-      </section>}
-      <label><span className={labelClass}>自定义 HTTP Headers <span className="font-normal text-textMuted">JSON，可选</span></span><textarea rows={3} className={`${inputClass} resize-y font-mono`} value={formData.custom_headers} onChange={event => updateField('custom_headers', event.target.value)} placeholder={'{"X-My-Header": "value"}'} /></label>
-      <label className="flex cursor-pointer items-center gap-2.5 text-[12px]"><input type="checkbox" checked={formData.use_system_proxy} onChange={event => updateField('use_system_proxy', event.target.checked)} /><span>为此站点使用系统代理</span></label>
+      <label className="flex cursor-pointer items-center gap-2 text-[11px]"><input type="checkbox" checked={formData.use_system_proxy} onChange={event => updateField('use_system_proxy', event.target.checked)} /><span>为此站点使用系统代理</span></label>
+      <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-background px-2.5 py-2"><input type="checkbox" checked={useAdvancedCheckin} onChange={event => { setUseAdvancedCheckin(event.target.checked); if (event.target.checked && !advCheckin.url) setAdvCheckin(previous => ({ ...previous, url: formData.external_checkin_url || formData.url })); }} /><span className="text-[11px] font-medium">自定义签到请求<span className="ml-1.5 font-normal text-textMuted">方法 / 认证头 / 请求体</span></span></label>
+      {useAdvancedCheckin ? <section className="flex flex-col gap-3 rounded-md border border-border bg-background p-3" aria-label="高级签到配置">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[90px_1fr]"><label><span className={labelClass}>方法</span><select className={inputClass} value={advCheckin.method} onChange={event => setAdvCheckin(previous => ({ ...previous, method: event.target.value }))}>{['POST', 'GET', 'PUT', 'PATCH'].map(method => <option key={method}>{method}</option>)}</select></label><label><span className={labelClass}>签到目标 URL</span><input required type="url" className={inputClass} value={advCheckin.url} onChange={event => setAdvCheckin(previous => ({ ...previous, url: event.target.value }))} placeholder="https://api.example.com/api/user/checkin" /></label></div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label><span className={labelClass}>认证 Header</span><input className={inputClass} value={advCheckin.auth_header} onChange={event => setAdvCheckin(previous => ({ ...previous, auth_header: event.target.value }))} placeholder="Authorization（none 禁用）" /></label><label><span className={labelClass}>认证前缀</span><input className={inputClass} value={advCheckin.auth_prefix} onChange={event => setAdvCheckin(previous => ({ ...previous, auth_prefix: event.target.value }))} placeholder="Bearer " /></label></div>
+        <label><span className={labelClass}>请求体 JSON</span><textarea rows={2} className={`${inputClass} resize-y font-mono`} value={advCheckin.body} onChange={event => setAdvCheckin(previous => ({ ...previous, body: event.target.value }))} placeholder="留空默认 {}，none 表示空请求体" /></label>
+        <p className="field-hint">认证信息使用关联账户的签到凭据。</p>
+      </section> : <label><span className={labelClass}>自定义签到页面 URL<span className="ml-1 font-normal text-textMuted">可选</span></span><input type="url" className={inputClass} value={formData.external_checkin_url} onChange={event => updateField('external_checkin_url', event.target.value)} placeholder="默认使用站点主页" /></label>}
+      <label><span className={labelClass}>自定义 HTTP Headers<span className="ml-1 font-normal text-textMuted">JSON，可选</span></span><textarea rows={2} className={`${inputClass} resize-y font-mono`} value={formData.custom_headers} onChange={event => updateField('custom_headers', event.target.value)} placeholder={'{"X-My-Header": "value"}'} /></label>
     </form>
-    <div className="modal-footer"><button type="button" onClick={onClose} className="btn btn-secondary">取消</button><button type="submit" form="site-form" disabled={loading} className="btn btn-primary">{loading ? <><span className="button-spinner" />保存中…</> : <><Check size={14} />保存站点</>}</button></div>
+    <div className="modal-footer"><button type="button" onClick={onClose} className="btn btn-secondary">取消</button><button type="submit" form="site-form" disabled={loading} className="btn btn-primary">{loading ? <><span className="button-spinner" />保存中…</> : <><Check size={12} />保存</>}</button></div>
   </Modal>;
 }

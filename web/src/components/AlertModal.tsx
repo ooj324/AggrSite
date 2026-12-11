@@ -7,7 +7,6 @@ interface AlertModalProps {
 }
 
 export function AlertModal({ message, onClose }: AlertModalProps) {
-  // Determine style and icon based on message content
   let type: 'success' | 'danger' | 'info' = 'info';
   const lowercaseMsg = message.toLowerCase();
 
@@ -31,35 +30,17 @@ export function AlertModal({ message, onClose }: AlertModalProps) {
     type = 'success';
   }
 
-  let icon = <Info className="w-6 h-6 text-info" />;
-  let iconContainerClass = 'bg-infoSoft';
-
-  if (type === 'danger') {
-    icon = <AlertCircle className="w-6 h-6 text-danger" />;
-    iconContainerClass = 'bg-dangerSoft';
-  } else if (type === 'success') {
-    icon = <CheckCircle2 className="w-6 h-6 text-success" />;
-    iconContainerClass = 'bg-successSoft';
-  }
+  const icon = type === 'danger' ? <AlertCircle size={20} className="text-danger" /> : type === 'success' ? <CheckCircle2 size={20} className="text-success" /> : <Info size={20} className="text-info" />;
+  const iconContainerClass = type === 'danger' ? 'bg-dangerSoft' : type === 'success' ? 'bg-successSoft' : 'bg-infoSoft';
 
   return (
-    <Modal title="提示" onClose={onClose} maxWidth={400}>
-      <div className="p-6 flex flex-col items-center text-center gap-4">
-        <div className={`flex items-center justify-center w-12 h-12 rounded-full ${iconContainerClass} animate-scale-in`}>
-          {icon}
-        </div>
-        <p className="text-[14.5px] text-textPrimary font-medium leading-relaxed whitespace-pre-wrap max-w-full">
-          {message}
-        </p>
+    <Modal title="提示" onClose={onClose} maxWidth={380}>
+      <div className="flex flex-col items-center gap-3 p-5 text-center">
+        <div className={`flex h-9 w-9 items-center justify-center rounded-full ${iconContainerClass}`}>{icon}</div>
+        <p className="m-0 max-w-full whitespace-pre-wrap text-[12px] font-medium leading-relaxed text-textPrimary">{message}</p>
       </div>
-      <div className="flex items-center justify-center px-6 py-4 border-t border-border bg-black/5 dark:bg-white/5 rounded-b-2xl">
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full px-5 py-2.5 text-[13.5px] font-semibold text-white bg-primary rounded-xl transition-all duration-200 hover:bg-primaryHover hover:-translate-y-px hover:shadow-md hover:shadow-primary/10 active:scale-95"
-        >
-          确定
-        </button>
+      <div className="modal-footer !justify-center">
+        <button type="button" onClick={onClose} className="btn btn-primary w-full">确定</button>
       </div>
     </Modal>
   );

@@ -13,7 +13,7 @@ interface ModalProps {
 const openDialogs: string[] = [];
 let originalOverflow = '';
 
-export function Modal({ title, onClose, children, maxWidth = 720 }: ModalProps) {
+export function Modal({ title, onClose, children, maxWidth = 680 }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -53,11 +53,11 @@ export function Modal({ title, onClose, children, maxWidth = 720 }: ModalProps) 
   }, [titleId]);
 
   return createPortal(
-    <div className="fixed inset-0 z-[320] flex items-center justify-center bg-[#0b1d16]/55 p-3 backdrop-blur-[5px] sm:p-6">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="relative flex max-h-[calc(100dvh-24px)] w-full flex-col overflow-y-auto rounded-2xl border border-border bg-surface shadow-2xl outline-none animate-scale-in sm:max-h-[calc(100dvh-48px)]" style={{ maxWidth }}>
-        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-5 py-4 sm:px-6">
-          <h2 id={titleId} className="m-0 text-[16px] font-semibold tracking-tight text-textPrimary">{title}</h2>
-          <button type="button" onClick={onClose} className="icon-button" aria-label="关闭弹窗"><X size={18} /></button>
+    <div className="fixed inset-0 z-[320] flex items-center justify-center bg-[#0b1d16]/50 p-3 backdrop-blur-[3px]">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="relative flex max-h-[calc(100dvh-24px)] w-full flex-col overflow-y-auto rounded-lg border border-border bg-surface shadow-lg outline-none animate-scale-in" style={{ maxWidth }}>
+        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5">
+          <h2 id={titleId} className="m-0 text-[13px] font-semibold tracking-tight text-textPrimary">{title}</h2>
+          <button type="button" onClick={onClose} className="icon-button !h-7 !w-7" aria-label="关闭弹窗"><X size={15} /></button>
         </div>
         {children}
       </div>

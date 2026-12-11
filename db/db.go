@@ -66,6 +66,7 @@ func Init() {
 
 	EnsureCoreTables()
 	EnsureAccountTokensTable()
+	EnsureEventsTable()
 	EnsureSettingsTable()
 }
 

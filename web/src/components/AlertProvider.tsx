@@ -1,12 +1,7 @@
-import { createContext, useCallback, useContext, useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { AlertModal } from './AlertModal';
-
-interface AlertContextType {
-  showAlert: (message: string) => void;
-}
-
-const AlertContext = createContext<AlertContextType | undefined>(undefined);
+import { AlertContext } from './AlertContext';
 
 export function AlertProvider({ children }: { children: ReactNode }) {
   const [alertQueue, setAlertQueue] = useState<string[]>([]);
@@ -37,12 +32,4 @@ export function AlertProvider({ children }: { children: ReactNode }) {
       )}
     </AlertContext.Provider>
   );
-}
-
-export function useAlert() {
-  const context = useContext(AlertContext);
-  if (!context) {
-    throw new Error('useAlert must be used within an AlertProvider');
-  }
-  return context;
 }

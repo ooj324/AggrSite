@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -603,6 +604,67 @@ func EnsureAccountTokensTable() {
 			if !hasUpstreamID {
 				DB.MustExec(`ALTER TABLE account_tokens ADD COLUMN upstream_id TEXT`)
 			}
+		}
+	}
+}
+
+func EnsureEventsTable() {
+	if driverName == "postgres" {
+		DB.MustExec(`CREATE TABLE IF NOT EXISTS events (
+			id SERIAL PRIMARY KEY,
+			type TEXT NOT NULL,
+			title TEXT NOT NULL,
+			message TEXT NOT NULL,
+			level TEXT DEFAULT 'info',
+			data TEXT,
+			read BOOLEAN DEFAULT FALSE,
+			related_id INTEGER,
+			related_type TEXT,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		)`)
+		DB.MustExec(`ALTER TABLE events ADD COLUMN IF NOT EXISTS level TEXT DEFAULT 'info'`)
+		DB.MustExec(`ALTER TABLE events ADD COLUMN IF NOT EXISTS related_id INTEGER`)
+		DB.MustExec(`ALTER TABLE events ADD COLUMN IF NOT EXISTS related_type TEXT`)
+		return
+	}
+
+	DB.MustExec(`CREATE TABLE IF NOT EXISTS events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+		type TEXT NOT NULL,
+		title TEXT NOT NULL,
+		message TEXT NOT NULL,
+		level TEXT DEFAULT 'info',
+		data TEXT,
+		read INTEGER DEFAULT 0,
+		related_id INTEGER,
+		related_type TEXT,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`)
+
+	// Older installs created `events` without the level/related_* columns that
+	// the list query reads. Add whatever is missing so upgrades keep working.
+	var columns []struct {
+		Name string `db:"name"`
+	}
+	if err := Select(&columns, `SELECT name FROM pragma_table_info('events')`); err != nil {
+		slog.Error("Failed to inspect events table", "err", err)
+		return
+	}
+	existing := make(map[string]bool, len(columns))
+	for _, column := range columns {
+		existing[column.Name] = true
+	}
+	migrations := []struct {
+		name string
+		ddl  string
+	}{
+		{"level", `ALTER TABLE events ADD COLUMN level TEXT DEFAULT 'info'`},
+		{"related_id", `ALTER TABLE events ADD COLUMN related_id INTEGER`},
+		{"related_type", `ALTER TABLE events ADD COLUMN related_type TEXT`},
+	}
+	for _, migration := range migrations {
+		if !existing[migration.name] {
+			DB.MustExec(migration.ddl)
 		}
 	}
 }

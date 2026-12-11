@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Account, Site } from '../api';
-import { Plus, Edit2, Trash2, CalendarCheck, Link as LinkIcon, RefreshCw, Key, ChevronUp, ChevronDown, List, Users, ShieldCheck, CircleAlert, Wallet } from 'lucide-react';
+import { Plus, Edit2, Trash2, CalendarCheck, Link as LinkIcon, RefreshCw, Key, ChevronUp, ChevronDown, List, Users, ShieldCheck, CircleAlert, Wallet, X } from 'lucide-react';
 import { PageHeader, SearchInput, SummaryStrip, EmptyState, TableSkeleton } from '../components/ui';
 import AccountDetails from './AccountDetails';
 import { Modal } from '../components/Modal';
 import { format } from 'date-fns';
-import { useAlert } from '../components/AlertProvider';
+import { useAlert } from '../components/AlertContext';
 
 const parseAccountExtraConfig = (account: any): Record<string, any> => {
   try {
@@ -243,10 +243,6 @@ export default function Accounts() {
     setShowModal(true);
   };
 
-  const btnPrimaryClass = 'btn btn-primary';
-  const btnSecondaryClass = 'btn btn-secondary btn-sm';
-  const btnDangerClass = 'btn btn-danger btn-sm';
-
   const handleSort = (field: string) => {
     if (sortField === field) {
       setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
@@ -311,58 +307,54 @@ export default function Accounts() {
 
   return (
     <div className="animate-fade-in">
-      <PageHeader eyebrow="ACCOUNT CONNECTIONS" title="账户管理" description="集中管理访问凭据、账户余额与运行状态。" actions={<button onClick={() => openEdit()} disabled={loading || sites.length === 0} className={btnPrimaryClass}><Plus size={15} />添加账户</button>} />
+      <PageHeader title="账户管理" actions={<button onClick={() => openEdit()} disabled={loading || sites.length === 0} className="btn btn-primary"><Plus size={13} />添加账户</button>} />
       <SummaryStrip items={[
         { label: '账户总数', value: loading ? '—' : activeAccounts.length, icon: Users },
         { label: '运行正常', value: loading ? '—' : activeAccounts.filter(account => account.display?.state === 'healthy').length, icon: ShieldCheck, tone: 'tone-success' },
         { label: '需要关注', value: loading ? '—' : activeAccounts.filter(account => ['degraded', 'abnormal'].includes(account.display?.state || 'abnormal')).length, icon: CircleAlert, tone: 'tone-warning' },
         { label: '账户总余额', value: loading ? '—' : `$${totalBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, icon: Wallet, tone: 'tone-info' },
       ]} />
-      {!loading && sites.length === 0 && <div className="getting-started"><div><h3>先连接一个 API 站点</h3><p>账户需要归属于一个站点。添加平台后，就可以连接您的账户。</p></div><Link to="/sites?create=1" className="btn btn-primary btn-sm">添加站点</Link></div>}
+      {!loading && sites.length === 0 && <div className="getting-started"><div><h3>先连接一个 API 站点</h3><p>账户需要归属于一个站点。</p></div><Link to="/sites?create=1" className="btn btn-primary btn-sm">添加站点</Link></div>}
       <div className="table-toolbar">
         <div className="toolbar-filters">
           <SearchInput value={searchQuery} onChange={value => { setSearchQuery(value); setSelectedIds([]); }} placeholder="搜索账户名称或站点…" label="搜索账户" />
           <select aria-label="按站点筛选账户" value={filterSiteId} onChange={event => { setFilterSiteId(event.target.value); setSelectedIds([]); }} className="filter-select"><option value="all">所有站点</option>{sites.map(site => <option key={site.id} value={site.id.toString()}>{site.name}</option>)}</select>
-          <select aria-label="按健康状态筛选账户" value={filterStatus} onChange={event => { setFilterStatus(event.target.value); setSelectedIds([]); }} className="filter-select"><option value="active_only">运行中的账户</option><option value="attention">待处理账户</option><option value="all">所有状态</option><option value="healthy">正常</option><option value="degraded">需关注</option><option value="abnormal">异常</option><option value="disabled">已禁用</option><option value="archived">已归档 (站点禁用)</option></select>
+          <select aria-label="按健康状态筛选账户" value={filterStatus} onChange={event => { setFilterStatus(event.target.value); setSelectedIds([]); }} className="filter-select"><option value="active_only">运行中的账户</option><option value="attention">待处理账户</option><option value="all">所有状态</option><option value="healthy">正常</option><option value="degraded">需关注</option><option value="abnormal">异常</option><option value="disabled">已禁用</option><option value="archived">已归档</option></select>
         </div>
-        <span className="text-[11px] text-textMuted">找到 {filteredAccounts.length} 个账户</span>
+        <span className="text-[10px] text-textMuted">共 {filteredAccounts.length} 个</span>
       </div>
 
       {selectedIds.length > 0 && (
         <div className="batch-bar">
-          <div className="text-[13.5px] font-semibold text-primary flex items-center gap-2">
-            已选择 {selectedIds.length} 个账号
-          </div>
+          <span className="font-semibold">已选 {selectedIds.length} 个</span>
           <div className="batch-actions">
-            <button disabled={batchLoading} onClick={() => handleBatchAction('refresh')} className={btnSecondaryClass}>刷新余额</button>
-            <button disabled={batchLoading} onClick={() => handleBatchAction('checkin')} className={btnSecondaryClass}>签到</button>
-            <button disabled={batchLoading} onClick={() => handleBatchAction('generate-token')} className={btnSecondaryClass}>获取访问令牌</button>
-            <div className="w-[1px] h-4 bg-primary/20 mx-1" />
-            <button disabled={batchLoading} onClick={() => handleBatchAction('enable')} className={btnSecondaryClass}>启用</button>
-            <button disabled={batchLoading} onClick={() => handleBatchAction('disable')} className={btnSecondaryClass}>禁用</button>
-            <div className="w-[1px] h-4 bg-primary/20 mx-1" />
-            <button disabled={batchLoading} onClick={() => handleBatchAction('delete')} className={btnDangerClass}>删除</button>
+            <button disabled={batchLoading} onClick={() => handleBatchAction('refresh')} className="btn btn-secondary btn-sm">刷新余额</button>
+            <button disabled={batchLoading} onClick={() => handleBatchAction('checkin')} className="btn btn-secondary btn-sm">签到</button>
+            <button disabled={batchLoading} onClick={() => handleBatchAction('generate-token')} className="btn btn-secondary btn-sm">换取令牌</button>
+            <button disabled={batchLoading} onClick={() => handleBatchAction('enable')} className="btn btn-secondary btn-sm">启用</button>
+            <button disabled={batchLoading} onClick={() => handleBatchAction('disable')} className="btn btn-secondary btn-sm">禁用</button>
+            <button disabled={batchLoading} onClick={() => handleBatchAction('delete')} className="btn btn-danger btn-sm">删除</button>
+            <button type="button" onClick={() => setSelectedIds([])} aria-label="清除选择" className="rounded p-1 text-primary hover:bg-primary/10"><X size={12} /></button>
           </div>
         </div>
       )}
 
       <section className="panel" aria-label="账户列表">
-        {loading ? <TableSkeleton columns={8} /> : (
+        {loading ? <TableSkeleton columns={6} /> : (
           <>
             {filteredAccounts.length > 0 ? <div className="overflow-x-auto">
-              <table className="data-table min-w-[1090px]" aria-label="账户列表">
+              <table className="data-table min-w-[900px]" aria-label="账户列表">
                 <thead>
                   <tr>
-                    <th className="w-11 text-center">
+                    <th className="w-9 text-center">
                       <input type="checkbox" aria-label="选择当前所有账户" checked={filteredAccounts.length > 0 && filteredAccounts.every(account => selectedIds.includes(account.id))} onChange={(e) => toggleSelectAll(e.target.checked)} />
                     </th>
-                    <th className="cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('username')}>连接名称 {renderSortIcon('username')}</th>
+                    <th className="cursor-pointer select-none hover:text-textPrimary" onClick={() => handleSort('username')}>账户 / 凭据 {renderSortIcon('username')}</th>
                     <th>站点</th>
-                    <th>运行健康状态</th>
-                    <th className="cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('balance')}>余额 {renderSortIcon('balance')}</th>
-                    <th>已用</th>
-                    <th className="cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('last_checkin_at')}>签到 {renderSortIcon('last_checkin_at')}</th>
-                    <th className="text-center w-[220px]">操作</th>
+                    <th>状态</th>
+                    <th className="cursor-pointer select-none hover:text-textPrimary" onClick={() => handleSort('balance')}>余额 / 已用 {renderSortIcon('balance')}</th>
+                    <th className="cursor-pointer select-none hover:text-textPrimary" onClick={() => handleSort('last_checkin_at')}>签到 {renderSortIcon('last_checkin_at')}</th>
+                    <th className="text-center w-[190px]">操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -370,14 +362,15 @@ export default function Accounts() {
                     // Canonical state/label/reason/source computed by the backend.
                     const runtimeState = acc.display?.state || 'abnormal';
                     const runtimeReason = acc.display?.reason || '';
-                    const runtimeSource = acc.display?.source || '';
                     const isRowLoading = actionLoading?.id === acc.id;
                     const isToggleLoading = isRowLoading && actionLoading?.type === 'toggle-checkin';
                     const isCheckinLoading = isRowLoading && actionLoading?.type === 'checkin';
                     const isRefreshLoading = isRowLoading && actionLoading?.type === 'refresh';
                     const isGenTokenLoading = isRowLoading && actionLoading?.type === 'generate-token';
+                    const supportsDetail = /^(sub2api|new-api(-v\d+)?|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '');
+                    const credentialMode = resolveAccountCredentialMode(acc);
                     return (
-                    <tr key={acc.id} className={`group animate-slide-up ${selectedIds.includes(acc.id) ? '!bg-primary/5' : ''}`}>
+                    <tr key={acc.id} className={selectedIds.includes(acc.id) ? '!bg-primary/5' : ''}>
                       <td className="text-center">
                         <input
                           type="checkbox"
@@ -386,81 +379,51 @@ export default function Accounts() {
                           onChange={(e) => toggleSelect(acc.id, e.target.checked)}
                         />
                       </td>
-                      <td className="text-textPrimary">
-                        {/^(sub2api|new-api(-v\d+)?|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '') ? (
-                          <button type="button" onClick={() => setDetailAccount(acc)} className="font-semibold text-primary hover:underline text-left" title="打开账号详情">
-                            {acc.username || `Account #${acc.id}`}
-                          </button>
-                        ) : (
-                          <div className="font-semibold">{acc.username || `Account #${acc.id}`}</div>
-                        )}
-                        <div className="flex gap-1 mt-1">
-                          <span className={`inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-medium ${
-                            resolveAccountCredentialMode(acc) === "apikey" 
-                              ? "bg-warningSoft text-warning" 
-                              : isCookieBased(acc)
-                                ? "bg-infoSoft text-info"
-                                : "bg-teal-100 text-teal-600 dark:bg-teal-900/40 dark:text-teal-400"
-                          }`}>
-                            {resolveAccountCredentialMode(acc) === "apikey" 
-                              ? "API Key" 
-                              : isCookieBased(acc)
-                                ? "Cookie"
-                                : "访问令牌"}
-                          </span>
-                          {parseAccountExtraConfig(acc)?.proxyUrl && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-400">
-                              代理
-                            </span>
-                          )}
-                        </div>
-                      </td>
                       <td>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-medium bg-black/5 text-textSecondary dark:bg-white/5">
-                          {acc.site_name || sites.find(s => s.id === acc.site_id)?.name || `Site #${acc.site_id}`}
-                        </span>
-                        {acc.site_platform && (
-                          <div className="mt-1 text-[10px] text-textMuted">
-                            {acc.site_platform}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <div className="flex flex-col gap-1.5 items-start max-w-[180px]" title={runtimeReason}>
-                          <div className="flex items-center gap-1.5">
-                            <span className={`status-badge ${runtimeState === 'healthy' ? 'status-success' : runtimeState === 'degraded' ? 'status-warning' : runtimeState === 'disabled' || runtimeState === 'archived' ? 'status-neutral' : 'status-danger'}`}><span className="status-dot" />{acc.display?.label || '异常'}</span>
-                            {runtimeSource && (
-                              <span className="text-[11px] text-textMuted">{runtimeSource}</span>
-                            )}
-                          </div>
-                          <span className="w-full truncate text-[11px] text-textMuted">{runtimeReason}</span>
-                        </div>
-                      </td>
-                      <td className="money">
-                        <div className="font-semibold text-textPrimary">
-                          ${(acc.balance || 0).toFixed(2)}
-                        </div>
-                      </td>
-                      <td className="font-mono text-[12px]">
-                        <div>${(acc.balance_used || 0).toFixed(2)}</div>
-                      </td>
-                      <td>
-                        <div className="text-[12px] text-textSecondary leading-relaxed">
-                          {acc.last_checkin_at ? (
-                            <>
-                              <div className="text-success font-medium">签到成功</div>
-                              <div>{format(new Date(acc.last_checkin_at), 'yyyy-MM-dd HH:mm')}</div>
-                            </>
+                        <div className="flex items-center gap-1.5">
+                          {supportsDetail ? (
+                            <button type="button" onClick={() => setDetailAccount(acc)} className="truncate text-left font-semibold text-primary hover:underline" title="打开账号详情">
+                              {acc.username || `Account #${acc.id}`}
+                            </button>
                           ) : (
-                            <div className="text-textMuted">暂无签到记录</div>
+                            <span className="truncate font-semibold">{acc.username || `Account #${acc.id}`}</span>
                           )}
+                          <span className={`shrink-0 rounded px-1 py-px text-[9px] font-medium ${credentialMode === 'apikey' ? 'bg-warningSoft text-warning' : isCookieBased(acc) ? 'bg-infoSoft text-info' : 'bg-primaryLight text-primary'}`}>
+                            {credentialMode === 'apikey' ? 'API Key' : isCookieBased(acc) ? 'Cookie' : '令牌'}
+                          </span>
+                          {parseAccountExtraConfig(acc)?.proxyUrl && <span className="shrink-0 rounded bg-purple-500/10 px-1 py-px text-[9px] font-medium text-purple-500">代理</span>}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] text-textMuted">#{acc.id}</div>
+                      </td>
+                      <td>
+                        <div className="max-w-[150px] truncate text-[11px] text-textPrimary">{acc.site_name || sites.find(s => s.id === acc.site_id)?.name || `Site #${acc.site_id}`}</div>
+                        {acc.site_platform && <div className="mt-0.5 text-[10px] text-textMuted">{acc.site_platform}</div>}
+                      </td>
+                      <td>
+                        <div className="max-w-[170px]">
+                          <span className={`status-badge ${runtimeState === 'healthy' ? 'status-success' : runtimeState === 'degraded' ? 'status-warning' : runtimeState === 'disabled' || runtimeState === 'archived' ? 'status-neutral' : 'status-danger'}`}><span className="status-dot" />{acc.display?.label || '异常'}</span>
+                          {runtimeReason && <div className="mt-0.5 truncate text-[10px] text-textMuted" title={runtimeReason}>{runtimeReason}</div>}
                         </div>
                       </td>
-                      <td className="text-center">
-                        <div className="flex items-center justify-center gap-1.5 transition-opacity">
+                      <td className="money whitespace-nowrap">
+                        <div className="text-[12px] font-semibold text-textPrimary">${(acc.balance || 0).toFixed(2)}</div>
+                        <div className="mt-0.5 text-[10px] text-textMuted">已用 ${(acc.balance_used || 0).toFixed(2)}</div>
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {acc.last_checkin_at ? (
+                          <>
+                            <div className="text-[11px] text-success">成功</div>
+                            <div className="mt-0.5 text-[10px] text-textMuted">{format(new Date(acc.last_checkin_at), 'MM-dd HH:mm')}</div>
+                          </>
+                        ) : (
+                          <span className="text-[10px] text-textMuted">暂无记录</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="flex items-center justify-center gap-0.5">
                           <button
                             type="button"
-                            className={`inline-flex min-h-7 items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-medium transition-colors ${acc.checkin_enabled ? 'border-primary/15 bg-primaryLight text-primary hover:bg-primary/10' : 'border-border bg-background text-textMuted hover:bg-surfaceHover'} disabled:cursor-not-allowed disabled:opacity-60`}
+                            className={`inline-flex min-h-6 w-9 items-center justify-center rounded border text-[9px] font-medium transition-colors ${acc.checkin_enabled ? 'border-primary/15 bg-primaryLight text-primary hover:bg-primary/10' : 'border-border bg-background text-textMuted hover:bg-surfaceHover'} disabled:cursor-not-allowed disabled:opacity-60`}
                             role="switch"
                             aria-checked={acc.checkin_enabled}
                             aria-label={`${acc.username || acc.id} 自动签到`}
@@ -468,38 +431,30 @@ export default function Accounts() {
                             disabled={isRowLoading}
                             title={acc.checkin_enabled ? '已开启自动签到' : '已关闭自动签到'}
                           >
-                            {isToggleLoading ? (
-                              <span className="w-2.5 h-2.5 border-2 border-current/20 border-t-current rounded-full animate-spin" />
-                            ) : acc.checkin_enabled ? (
-                              <span>ON</span>
-                            ) : (
-                              <span>OFF</span>
-                            )}
+                            {isToggleLoading ? <span className="button-spinner !h-2.5 !w-2.5" /> : acc.checkin_enabled ? 'ON' : 'OFF'}
                           </button>
-                          <div className="w-[1px] h-3 bg-border" />
-                          <button onClick={() => handleAction(acc.id, 'checkin')} disabled={isRowLoading} className="p-1.5 text-warning hover:text-warning/80 hover:bg-warning/10 rounded-md transition-colors disabled:opacity-50" title="手动签到">
-                            {isCheckinLoading ? <span className="w-4 h-4 border-2 border-warning/20 border-t-warning rounded-full animate-spin inline-block align-middle" /> : <CalendarCheck size={16} />}
+                          <button onClick={() => handleAction(acc.id, 'checkin')} disabled={isRowLoading} className="icon-button !h-6 !w-6 text-warning hover:!bg-warning/10 hover:!text-warning" title="手动签到">
+                            {isCheckinLoading ? <span className="button-spinner !h-3 !w-3" /> : <CalendarCheck size={13} />}
                           </button>
-                          <button onClick={() => handleAction(acc.id, 'refresh')} disabled={isRowLoading} className="p-1.5 text-info hover:text-info/80 hover:bg-info/10 rounded-md transition-colors disabled:opacity-50" title="刷新余额">
-                            {isRefreshLoading ? <span className="w-4 h-4 border-2 border-info/20 border-t-info rounded-full animate-spin inline-block align-middle" /> : <RefreshCw size={16} />}
+                          <button onClick={() => handleAction(acc.id, 'refresh')} disabled={isRowLoading} className="icon-button !h-6 !w-6 text-info hover:!bg-info/10 hover:!text-info" title="刷新余额">
+                            {isRefreshLoading ? <span className="button-spinner !h-3 !w-3" /> : <RefreshCw size={13} />}
                           </button>
-                          <button onClick={() => handleAction(acc.id, 'rebind')} disabled={isRowLoading} className="p-1.5 text-primary hover:text-primaryHover hover:bg-primary/10 rounded-md transition-colors disabled:opacity-50" title="换绑">
-                            <LinkIcon size={16} />
+                          <button onClick={() => handleAction(acc.id, 'rebind')} disabled={isRowLoading} className="icon-button !h-6 !w-6 text-primary hover:!bg-primary/10 hover:!text-primary" title="换绑">
+                            <LinkIcon size={13} />
                           </button>
-                          {/^(sub2api|new-api(-v\d+)?|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '') && (
-                            <button type="button" onClick={() => setDetailAccount(acc)} className="p-1.5 text-primary hover:bg-primary/10 rounded-md transition-colors" title="账号详情 / API Key / 模型" aria-label="打开账号详情"><List size={16} /></button>
+                          {supportsDetail && (
+                            <button type="button" onClick={() => setDetailAccount(acc)} className="icon-button !h-6 !w-6 text-primary hover:!bg-primary/10 hover:!text-primary" title="账号详情 / API Key / 模型" aria-label="打开账号详情"><List size={13} /></button>
                           )}
                           {isCookieBased(acc) && /^(new-api(-v\d+)?|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '') && (
-                            <button onClick={() => handleAction(acc.id, 'generate-token')} disabled={isRowLoading} className="p-1.5 text-purple-600 hover:text-purple-800 hover:bg-purple-100 dark:text-purple-400 dark:hover:bg-purple-900/30 rounded-md transition-colors disabled:opacity-50" title="将 Cookie 换取为永久访问令牌">
-                              {isGenTokenLoading ? <span className="w-4 h-4 border-2 border-purple-400/20 border-t-purple-400 rounded-full animate-spin inline-block align-middle" /> : <Key size={16} />}
+                            <button onClick={() => handleAction(acc.id, 'generate-token')} disabled={isRowLoading} className="icon-button !h-6 !w-6 text-purple-500 hover:!bg-purple-500/10 hover:!text-purple-500" title="Cookie 换取永久访问令牌">
+                              {isGenTokenLoading ? <span className="button-spinner !h-3 !w-3" /> : <Key size={13} />}
                             </button>
                           )}
-                          <div className="w-[1px] h-3 bg-border mx-0.5" />
-                          <button onClick={() => openEdit(acc)} className="p-1.5 text-textSecondary hover:text-primary hover:bg-primary/10 rounded-md transition-colors" title="编辑">
-                            <Edit2 size={16} />
+                          <button onClick={() => openEdit(acc)} className="icon-button !h-6 !w-6 hover:!text-primary" title="编辑">
+                            <Edit2 size={13} />
                           </button>
-                          <button onClick={() => handleDelete(acc.id)} className="p-1.5 text-textSecondary hover:text-danger hover:bg-danger/10 rounded-md transition-colors" title="删除">
-                            <Trash2 size={16} />
+                          <button onClick={() => handleDelete(acc.id)} className="icon-button !h-6 !w-6 hover:!text-danger" title="删除">
+                            <Trash2 size={13} />
                           </button>
                         </div>
                       </td>
@@ -508,10 +463,10 @@ export default function Accounts() {
                 </tbody>
               </table>
             </div> : null}
-            {filteredAccounts.length === 0 && <EmptyState icon={Users} title={accounts.length ? '没有匹配的账户' : sites.length ? '还没有连接账户' : '先连接一个 API 站点'} description={accounts.length ? '调整关键词或筛选条件，查找您需要的账户。' : sites.length ? '添加账户以查看余额、管理 API Key 并开启自动签到。' : '请先添加一个站点，再连接您的账户。'} action={<div className="flex flex-wrap justify-center gap-2">{accounts.length ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSearchQuery(''); setFilterSiteId('all'); setFilterStatus('active_only'); setSelectedIds([]); }}>重置筛选</button> : !sites.length ? <Link className="btn btn-primary btn-sm" to="/sites?create=1"><Plus size={14} />添加站点</Link> : <button type="button" className="btn btn-primary btn-sm" onClick={() => openEdit()}><Plus size={14} />添加账户</button>}</div>} />}
+            {filteredAccounts.length === 0 && <EmptyState icon={Users} title={accounts.length ? '没有匹配的账户' : sites.length ? '还没有连接账户' : '先连接一个 API 站点'} description={accounts.length ? '调整关键词或筛选条件，查找您需要的账户。' : sites.length ? '添加账户以查看余额、管理 API Key 并开启自动签到。' : '请先添加一个站点，再连接您的账户。'} action={<div className="flex flex-wrap justify-center gap-2">{accounts.length ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSearchQuery(''); setFilterSiteId('all'); setFilterStatus('active_only'); setSelectedIds([]); }}>重置筛选</button> : !sites.length ? <Link className="btn btn-primary btn-sm" to="/sites?create=1"><Plus size={12} />添加站点</Link> : <button type="button" className="btn btn-primary btn-sm" onClick={() => openEdit()}><Plus size={12} />添加账户</button>}</div>} />}
           </>
         )}
-        <div className="table-footer"><span>显示 {filteredAccounts.length} 个账户 · 已归档 {accounts.length - activeAccounts.length} 个</span><span>点击账户名称可查看 API Key 与可用模型</span></div>
+        <div className="table-footer"><span>显示 {filteredAccounts.length} 个 · 已归档 {accounts.length - activeAccounts.length} 个</span><span>点击账户名称查看 API Key 与模型</span></div>
       </section>
 
       {detailAccount && (
@@ -776,179 +731,180 @@ function AccountModal({ account, isRebind, sites, onClose, onSaved }: any) {
     }
   };
 
-  const inputClass = "w-full px-3.5 py-2.5 bg-background border border-border rounded-lg text-[13px] text-textPrimary placeholder:text-textMuted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/30 transition-all font-mono";
+  const inputClass = 'form-input font-mono';
+  const labelClass = 'field-label mb-1';
+  const modes: { value: 'login' | 'session' | 'apikey'; label: string }[] = [
+    { value: 'login', label: '账号密码' },
+    { value: 'session', label: '访问令牌' },
+    { value: 'apikey', label: 'API Key' },
+  ];
 
   return (
-    <Modal title={account ? (isRebind ? '换绑 / 编辑账户' : '编辑账户') : '添加账户'} onClose={onClose}>
-      <div className="p-6">
-        <div className="flex bg-black/5 dark:bg-white/5 p-1 rounded-xl mb-6">
-          <button
-            type="button"
-            onClick={() => { setMode('login'); setLoginTempToken(''); setTotpCode(''); setFormData(prev => ({ ...prev, password: '' })); setVerifyResult(null); }}
-            className={`flex-1 py-1.5 text-[13px] font-medium rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed ${mode === 'login' ? 'bg-surface text-primary shadow-sm font-semibold' : 'text-textMuted hover:text-textPrimary bg-transparent'}`}
-          >
-            账号密码
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode('session'); setVerifyResult(null); }}
-            className={`flex-1 py-1.5 text-[13px] font-medium rounded-lg transition-all ${mode === 'session' ? 'bg-surface text-primary shadow-sm font-semibold' : 'text-textMuted hover:text-textPrimary bg-transparent'}`}
-          >
-            站点访问令牌
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode('apikey'); setVerifyResult(null); }}
-            className={`flex-1 py-1.5 text-[13px] font-medium rounded-lg transition-all ${mode === 'apikey' ? 'bg-surface text-primary shadow-sm font-semibold' : 'text-textMuted hover:text-textPrimary bg-transparent'}`}
-          >
-            模型 API Key
-          </button>
+    <Modal title={account ? (isRebind ? '换绑账户' : '编辑账户') : '添加账户'} onClose={onClose}>
+      <div className="p-4">
+        <div className="segmented-control mb-3 flex w-full">
+          {modes.map(item => (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => {
+                setMode(item.value);
+                setVerifyResult(null);
+                if (item.value === 'login') { setLoginTempToken(''); setTotpCode(''); setFormData(prev => ({ ...prev, password: '' })); }
+              }}
+              className={`flex-1 ${mode === item.value ? 'is-active' : ''}`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
-        <form id="account-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <select className={inputClass} value={formData.site_id} onChange={e => {
-              const siteId = Number(e.target.value);
-              setFormData(prev => ({ ...prev, site_id: siteId, password: '' }));
-              setVerifyResult(null);
-              setLoginTempToken('');
-              setTotpCode('');
-            }}>
-              {sites.map((s: Site) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+        <form id="account-form" onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label><span className={labelClass}>所属站点</span>
+              <select className="form-input" value={formData.site_id} onChange={e => {
+                const siteId = Number(e.target.value);
+                setFormData(prev => ({ ...prev, site_id: siteId, password: '' }));
+                setVerifyResult(null);
+                setLoginTempToken('');
+                setTotpCode('');
+              }}>
+                {sites.map((s: Site) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
 
-            <input required={mode === 'login'} type={mode === 'login' && isSub2Api ? 'email' : 'text'} className={inputClass} value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} placeholder={mode === 'login' && isSub2Api ? 'Sub2API 邮箱' : `用户名 / 连接名称 ${mode !== 'login' ? '(可选)' : ''}`} disabled={!!account && mode === 'login' && !isSub2Api} />
+            <label><span className={labelClass}>{mode === 'login' ? '用户名' : '连接名称'}{mode !== 'login' && <span className="ml-1 font-normal text-textMuted">可选</span>}</span>
+              <input required={mode === 'login'} type={mode === 'login' && isSub2Api ? 'email' : 'text'} className="form-input" value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} placeholder={mode === 'login' && isSub2Api ? 'Sub2API 邮箱' : mode === 'login' ? '用户名' : '便于识别的名称'} disabled={!!account && mode === 'login' && !isSub2Api} />
+            </label>
 
             {mode === 'login' ? (
               <>
-                <input required type="password" className={inputClass} value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} placeholder={account ? "密码 (用于重新登录)" : "密码"} />
+                <label className="sm:col-span-2"><span className={labelClass}>密码</span>
+                  <input required type="password" className="form-input" value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} placeholder={account ? '用于重新登录' : '登录密码'} />
+                </label>
                 {loginTempToken && isSub2Api && (
-                  <input required type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} className={inputClass} value={totpCode} onChange={e => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6 位两步验证码" />
+                  <label className="sm:col-span-2"><span className={labelClass}>两步验证码</span>
+                    <input required type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="form-input" value={totpCode} onChange={e => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6 位动态验证码" />
+                  </label>
                 )}
               </>
             ) : (
               <>
                 {mode === 'session' ? (
-                  <textarea required className={`${inputClass} min-h-[96px] resize-y col-span-1 sm:col-span-2`} value={formData.access_token} onChange={e => { setFormData({ ...formData, access_token: e.target.value }); setVerifyResult(null); }} placeholder="粘贴站点的访问令牌 (Access Token) 或 Session Cookie" />
+                  <label className="sm:col-span-2"><span className={labelClass}>访问令牌 / Cookie</span>
+                    <textarea required className={`${inputClass} min-h-[68px] resize-y`} value={formData.access_token} onChange={e => { setFormData({ ...formData, access_token: e.target.value }); setVerifyResult(null); }} placeholder="粘贴站点的访问令牌 (Access Token) 或 Session Cookie" />
+                  </label>
                 ) : (
-                  <textarea required className={`${inputClass} min-h-[80px] resize-y col-span-1 sm:col-span-2`} value={formData.api_token} onChange={e => { setFormData({ ...formData, api_token: e.target.value }); setVerifyResult(null); }} placeholder={account ? "模型 API Key" : "粘贴模型 API Key，通常以 sk- 开头 (支持换行/逗号批量粘贴)"} />
+                  <label className="sm:col-span-2"><span className={labelClass}>API Key</span>
+                    <textarea required className={`${inputClass} min-h-[68px] resize-y`} value={formData.api_token} onChange={e => { setFormData({ ...formData, api_token: e.target.value }); setVerifyResult(null); }} placeholder={account ? '模型 API Key' : '粘贴模型 API Key，通常以 sk- 开头 (支持换行/逗号批量粘贴)'} />
+                  </label>
                 )}
-                
+
                 {mode === 'session' && (
-                  <input type="text" className={inputClass} value={formData.api_token} onChange={e => setFormData({ ...formData, api_token: e.target.value })} placeholder="模型 API Key (可选，验证成功时系统会尝试自动获取)" />
+                  <label className="sm:col-span-2"><span className={labelClass}>模型 API Key<span className="ml-1 font-normal text-textMuted">可选</span></span>
+                    <input type="text" className="form-input" value={formData.api_token} onChange={e => setFormData({ ...formData, api_token: e.target.value })} placeholder="验证成功时系统会尝试自动获取" />
+                  </label>
                 )}
-                
-                <input type="text" inputMode="numeric" className={inputClass} value={formData.platform_user_id} onChange={e => { setFormData({ ...formData, platform_user_id: e.target.value.replace(/\D/g, '') }); setVerifyResult(null); }} placeholder="用户 ID (可选，部分站点需要)" />
+
+                <label><span className={labelClass}>用户 ID<span className="ml-1 font-normal text-textMuted">可选</span></span>
+                  <input type="text" inputMode="numeric" className="form-input" value={formData.platform_user_id} onChange={e => { setFormData({ ...formData, platform_user_id: e.target.value.replace(/\D/g, '') }); setVerifyResult(null); }} placeholder="部分站点需要" />
+                </label>
+                <label><span className={labelClass}>代理 URL<span className="ml-1 font-normal text-textMuted">可选</span></span>
+                  <input type="url" className="form-input" value={formData.proxy_url} onChange={e => setFormData({ ...formData, proxy_url: e.target.value })} placeholder="http://127.0.0.1:7890" />
+                </label>
+
                 {mode === 'session' && isManagedSession && (
                   <>
                     {isSub2Api && (
-                      <input type="text" className={inputClass} value={formData.refresh_token} onChange={e => setFormData({ ...formData, refresh_token: e.target.value })} placeholder="Sub2API refresh_token (可选)" />
+                      <label><span className={labelClass}>refresh_token<span className="ml-1 font-normal text-textMuted">可选</span></span>
+                        <input type="text" className="form-input" value={formData.refresh_token} onChange={e => setFormData({ ...formData, refresh_token: e.target.value })} placeholder="用于后台续期" />
+                      </label>
                     )}
                     {isNewApiV1 && (
-                      <input type="text" className={inputClass} value={formData.refresh_cookie} onChange={e => setFormData({ ...formData, refresh_cookie: e.target.value })} placeholder="new_api_refresh Cookie (可选，用于后台续期)" />
+                      <label><span className={labelClass}>refresh Cookie<span className="ml-1 font-normal text-textMuted">可选</span></span>
+                        <input type="text" className="form-input" value={formData.refresh_cookie} onChange={e => setFormData({ ...formData, refresh_cookie: e.target.value })} placeholder="用于后台续期" />
+                      </label>
                     )}
-                    <input type="number" className={inputClass} value={formData.token_expires_at} onChange={e => setFormData({ ...formData, token_expires_at: e.target.value })} placeholder="token_expires_at (可选，JWT 会自动识别)" />
+                    <label><span className={labelClass}>token_expires_at<span className="ml-1 font-normal text-textMuted">可选</span></span>
+                      <input type="number" className="form-input" value={formData.token_expires_at} onChange={e => setFormData({ ...formData, token_expires_at: e.target.value })} placeholder="JWT 会自动识别" />
+                    </label>
                   </>
                 )}
-                <input type="url" className={inputClass} value={formData.proxy_url} onChange={e => setFormData({ ...formData, proxy_url: e.target.value })} placeholder="代理 URL (可选)" />
-                
+
                 {mode === 'session' && (
-                  <input type="text" className={inputClass} value={formData.checkin_credential} onChange={e => setFormData({ ...formData, checkin_credential: e.target.value })} placeholder="独立签到凭据 (可选)" />
+                  <label><span className={labelClass}>独立签到凭据<span className="ml-1 font-normal text-textMuted">可选</span></span>
+                    <input type="text" className="form-input" value={formData.checkin_credential} onChange={e => setFormData({ ...formData, checkin_credential: e.target.value })} placeholder="留空使用访问令牌" />
+                  </label>
                 )}
+
+                <label><span className={labelClass}>启用状态</span>
+                  <select className="form-input" value={formData.status} onChange={e => setFormData({ ...formData, status: e.target.value })}>
+                    <option value="active">启用</option>
+                    <option value="expired">令牌失效</option>
+                    <option value="disabled">禁用</option>
+                  </select>
+                </label>
               </>
             )}
-
-            {mode !== 'login' && (
-              <select className={inputClass} value={formData.status} onChange={e => setFormData({ ...formData, status: e.target.value })}>
-                <option value="active">启用状态: 启用</option>
-                <option value="expired">启用状态: 令牌失效</option>
-                <option value="disabled">启用状态: 禁用</option>
-              </select>
-            )}
           </div>
-          
+
           {parsedApiKeys.length > 0 && (
-             <div className="text-[12px] text-textMuted mt-[-4px]">已识别 {parsedApiKeys.length} 个 API Key{isBatchApiKeyInput ? '，添加时会逐条创建同站点连接并参与轮询' : ''}</div>
+            <p className="field-hint">已识别 {parsedApiKeys.length} 个 API Key{isBatchApiKeyInput ? '，添加时会逐条创建并参与轮询' : ''}</p>
           )}
 
-          {verifyResult && verifyResult.success && verifyResult.tokenType === "apikey" && (
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 rounded-lg text-[13px] border border-blue-200 dark:border-blue-800">
-              <div className="font-semibold mb-1">API Key 验证成功</div>
-              <div>可用模型: <strong>{verifyResult.modelCount} 个</strong></div>
+          {verifyResult && verifyResult.success && verifyResult.tokenType === 'apikey' && (
+            <div className="rounded-md border border-info/20 bg-infoSoft px-3 py-2 text-[11px] text-info">
+              <strong>API Key 验证成功</strong> · 可用模型 {verifyResult.modelCount} 个
             </div>
           )}
-          {verifyResult && verifyResult.success && verifyResult.tokenType === "session" && (
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 rounded-lg text-[13px] border border-blue-200 dark:border-blue-800">
-              <div className="font-semibold mb-1">站点访问令牌验证成功</div>
+          {verifyResult && verifyResult.success && verifyResult.tokenType === 'session' && (
+            <div className="rounded-md border border-info/20 bg-infoSoft px-3 py-2 text-[11px] text-info">
+              <strong>站点访问令牌验证成功</strong>
             </div>
           )}
           {verifyResult && !verifyResult.success && verifyResult.needsUserId && (
-            <div className="p-3 bg-yellow-50 dark:bg-yellow-900/20 text-yellow-800 dark:text-yellow-300 rounded-lg text-[13px] border border-yellow-200 dark:border-yellow-800">
-              <div className="font-semibold">此站点要求用户 ID，请补充后重新验证</div>
-              {verifyResult.message && <div className="opacity-80 mt-1">{verifyResult.message}</div>}
+            <div className="rounded-md border border-warning/20 bg-warningSoft px-3 py-2 text-[11px] text-warning">
+              <strong>此站点要求用户 ID</strong>，请补充后重新验证。{verifyResult.message && <span className="block opacity-80">{verifyResult.message}</span>}
             </div>
           )}
           {verifyResult && !verifyResult.success && !verifyResult.needsUserId && (
-            <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 rounded-lg text-[13px] border border-red-200 dark:border-red-800">
-              <div className="font-semibold">{verifyResult.shieldBlocked ? '站点存在人机验证或反爬拦截' : 'Token 无效或已过期'}</div>
-              <div className="opacity-80 mt-1">{verifyResult.message}</div>
+            <div className="rounded-md border border-danger/20 bg-dangerSoft px-3 py-2 text-[11px] text-danger">
+              <strong>{verifyResult.shieldBlocked ? '站点存在人机验证或反爬拦截' : 'Token 无效或已过期'}</strong>
+              {verifyResult.message && <span className="block opacity-80">{verifyResult.message}</span>}
             </div>
           )}
 
           {mode === 'login' && (
-            <p className="text-[12px] text-textMuted mt-[-8px]">{isSub2Api ? 'Sub2API 使用邮箱登录；密码将加密保存，用于 refresh_token 失效后的自动重新登录。若账号启用了两步验证，请按提示输入动态验证码。' : account ? '重新登录后将更新 Token 及签到状态。密码将被加密存储。' : '密码用于自动刷新令牌。它将被加密存储。'}</p>
+            <p className="field-hint">{isSub2Api ? 'Sub2API 使用邮箱登录，密码加密保存用于自动续期；启用两步验证时按提示输入动态码。' : account ? '重新登录后将更新 Token 及签到状态，密码加密存储。' : '密码用于自动刷新令牌，将被加密存储。'}</p>
           )}
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-2">
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="checkin_enabled"
-                className="w-4 h-4 text-primary bg-background border-border rounded focus:ring-primary focus:ring-2"
-                checked={formData.checkin_enabled}
-                onChange={e => setFormData({ ...formData, checkin_enabled: e.target.checked })}
-              />
-              <label htmlFor="checkin_enabled" className="text-[13px] font-medium text-textPrimary cursor-pointer select-none">开启自动签到</label>
-            </div>
-
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+              <input type="checkbox" checked={formData.checkin_enabled} onChange={e => setFormData({ ...formData, checkin_enabled: e.target.checked })} />开启自动签到
+            </label>
             {mode !== 'login' && (
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="use_system_proxy"
-                  className="w-4 h-4 text-primary bg-background border-border rounded focus:ring-primary focus:ring-2"
-                  checked={formData.use_system_proxy}
-                  onChange={e => setFormData({ ...formData, use_system_proxy: e.target.checked })}
-                />
-                <label htmlFor="use_system_proxy" className="text-[13px] font-medium text-textPrimary cursor-pointer select-none">使用系统代理</label>
-              </div>
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                <input type="checkbox" checked={formData.use_system_proxy} onChange={e => setFormData({ ...formData, use_system_proxy: e.target.checked })} />使用系统代理
+              </label>
             )}
-            
             {mode === 'apikey' && (
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="skip_model_fetch"
-                  className="w-4 h-4 text-primary bg-background border-border rounded focus:ring-primary focus:ring-2"
-                  checked={formData.skip_model_fetch}
-                  onChange={e => setFormData({ ...formData, skip_model_fetch: e.target.checked })}
-                />
-                <label htmlFor="skip_model_fetch" className="text-[13px] font-medium text-textPrimary cursor-pointer select-none">跳过模型验证（直接添加 API Key）</label>
-              </div>
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                <input type="checkbox" checked={formData.skip_model_fetch} onChange={e => setFormData({ ...formData, skip_model_fetch: e.target.checked })} />跳过模型验证
+              </label>
             )}
           </div>
         </form>
       </div>
 
-      <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-border bg-black/5 dark:bg-white/5 rounded-b-2xl">
+      <div className="modal-footer">
         {mode !== 'login' && (
-          <button type="button" onClick={handleVerify} disabled={verifyLoading || isBatchApiKeyInput} className="mr-auto px-4 py-2 text-[13px] font-medium text-primary hover:text-primaryHover transition-colors disabled:opacity-50">
-            {verifyLoading ? '验证中...' : (isBatchApiKeyInput ? '批量添加时校验' : '验证 Token')}
+          <button type="button" onClick={handleVerify} disabled={verifyLoading || isBatchApiKeyInput} className="btn btn-secondary btn-sm mr-auto">
+            {verifyLoading ? <><span className="button-spinner" />验证中…</> : isBatchApiKeyInput ? '批量添加时校验' : '验证 Token'}
           </button>
         )}
-        <button type="button" onClick={onClose} className="px-4 py-2 text-[13px] font-medium text-textSecondary hover:text-textPrimary transition-colors">取消</button>
-        <button type="submit" form="account-form" disabled={loading} className="relative inline-flex items-center justify-center gap-1.5 px-5 py-2 text-[13px] font-medium text-white bg-primary rounded-md transition-all duration-200 hover:bg-primaryHover hover:-translate-y-px hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
-          {loading ? '保存中...' : (isBatchApiKeyInput ? '批量添加连接' : '保存')}
+        <button type="button" onClick={onClose} className="btn btn-secondary">取消</button>
+        <button type="submit" form="account-form" disabled={loading} className="btn btn-primary">
+          {loading ? <><span className="button-spinner" />保存中…</> : isBatchApiKeyInput ? '批量添加' : '保存'}
         </button>
       </div>
     </Modal>
