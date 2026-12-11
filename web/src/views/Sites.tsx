@@ -8,12 +8,8 @@ import { useAlert } from '../components/AlertProvider';
 const guessPlatformFromUrl = (url: string) => {
   const lowerUrl = url.toLowerCase();
   const compactUrl = lowerUrl.replace(/[-_\s]/g, '');
-  if (compactUrl.includes('anyrouter')) return 'anyrouter';
   if (compactUrl.includes('agentrouter')) return 'agentrouter';
   if (compactUrl.includes('sub2api') || compactUrl.includes('aiproxy')) return 'sub2api';
-  if (compactUrl.includes('donehub') || lowerUrl.includes('oaifree')) return 'done-hub';
-  if (lowerUrl.includes('veloera')) return 'veloera';
-  if (compactUrl.includes('onehub')) return 'one-hub';
   if (compactUrl.includes('oneapi')) return 'one-api';
   if (compactUrl.includes('tabitoken') || compactUrl.includes('quantumnous')) return 'new-api-v1';
   if (lowerUrl.includes('api.openai.com') || compactUrl.includes('newapi')) return 'new-api';

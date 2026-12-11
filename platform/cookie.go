@@ -87,7 +87,7 @@ func parseCookiePairsFromSingle(raw string) []cookiePair {
 
 		name := strings.TrimSpace(part[:eq])
 		value := strings.TrimSpace(part[eq+1:])
-		
+
 		// If the value is empty or just '=', it's likely base64 padding, not a real cookie
 		if value == "" || strings.Trim(value, "=") == "" {
 			continue
@@ -583,7 +583,6 @@ func CookieUserIDHeaders(platformUserID int64) map[string]string {
 	uid := fmt.Sprintf("%d", platformUserID)
 	return map[string]string{
 		"New-Api-User": uid,
-		"Veloera-User": uid,
 		"voapi-user":   uid,
 		"User-id":      uid,
 		"Rix-Api-User": uid,

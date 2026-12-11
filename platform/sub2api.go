@@ -415,21 +415,33 @@ func parseSub2TokenEnabled(raw interface{}) bool {
 
 func parseSub2TokenItems(payload interface{}) []ApiTokenInfo {
 	arr := tokenItemsFromPayload(payload)
+	if item, ok := payload.(map[string]interface{}); ok && arr == nil {
+		if _, hasID := item["id"]; hasID {
+			arr = []interface{}{item}
+		}
+	}
 	tokens := make([]ApiTokenInfo, 0, len(arr))
 	for i, item := range arr {
 		m, ok := item.(map[string]interface{})
 		if !ok {
 			continue
 		}
+		id := platformTokenID(m["id"])
+		if rawID, exists := m["id"]; exists && rawID != nil && id == "" {
+			continue
+		}
 		key, _ := m["key"].(string)
 		key = strings.TrimSpace(key)
-		if key == "" {
+		if strings.ContainsAny(key, "*•") {
+			key = ""
+		}
+		if key == "" && id == "" {
 			continue
 		}
 		name, _ := m["name"].(string)
 		name = strings.TrimSpace(name)
 		if name == "" {
-			if id := strings.TrimSpace(fmt.Sprintf("%v", m["id"])); id != "" && id != "<nil>" {
+			if id != "" {
 				name = "token-" + id
 			} else if i == 0 {
 				name = "default"
@@ -437,17 +449,9 @@ func parseSub2TokenItems(payload interface{}) []ApiTokenInfo {
 				name = fmt.Sprintf("token-%d", i+1)
 			}
 		}
-		group := ""
-		if groupID := strings.TrimSpace(fmt.Sprintf("%v", m["group_id"])); groupID != "" && groupID != "<nil>" {
-			group = groupID
-		} else if groupID := strings.TrimSpace(fmt.Sprintf("%v", m["groupId"])); groupID != "" && groupID != "<nil>" {
-			group = groupID
-		} else if groupName, ok := m["group_name"].(string); ok {
-			group = strings.TrimSpace(groupName)
-		} else if groupName, ok := m["group"].(string); ok {
-			group = strings.TrimSpace(groupName)
-		}
+		group := firstPlatformString(m, "group_id", "groupId", "group_name", "group")
 		tokens = append(tokens, ApiTokenInfo{
+			ID:         id,
 			Name:       name,
 			Key:        key,
 			Enabled:    parseSub2TokenEnabled(m["status"]),
@@ -459,21 +463,26 @@ func parseSub2TokenItems(payload interface{}) []ApiTokenInfo {
 
 func (a *Sub2ApiAdapter) GetApiTokens(baseURL, accessToken string, _ int64, opt *RequestOption) ([]ApiTokenInfo, error) {
 	base := normalizeSub2BaseURL(baseURL)
-	for _, endpoint := range []string{"/api/v1/keys?page=1&page_size=100", "/api/v1/api-keys?page=1&page_size=100"} {
-		var res map[string]interface{}
-		if err := a.FetchJSON(base+endpoint, "GET", sub2AuthHeaders(accessToken), nil, &res, opt); err != nil {
-			continue
-		}
-		data, err := parseSub2Envelope(res, endpoint)
-		if err != nil {
-			continue
-		}
-		tokens := parseSub2TokenItems(data)
-		if len(tokens) > 0 {
+	for _, prefix := range []string{"/api/v1/keys", "/api/v1/api-keys"} {
+		firstPage := true
+		tokens, err := fetchAllAccountTokens(func(page int) (interface{}, error) {
+			endpoint := fmt.Sprintf("%s?page=%d&page_size=%d", prefix, page, accountTokenPageSize)
+			var response map[string]interface{}
+			if err := a.FetchJSON(base+endpoint, http.MethodGet, sub2AuthHeaders(accessToken), nil, &response, opt); err != nil {
+				return nil, err
+			}
+			firstPage = false
+			return parseSub2Envelope(response, endpoint)
+		}, parseSub2TokenItems)
+		if err == nil {
 			return tokens, nil
 		}
+		if prefix == "/api/v1/keys" && firstPage && managementEndpointMissing(err) {
+			continue
+		}
+		return nil, fmt.Errorf("读取 Sub2API Key 列表失败: %w", err)
 	}
-	return nil, fmt.Errorf("failed to fetch sub2api tokens")
+	return nil, fmt.Errorf("Sub2API 不支持读取 API Key 列表")
 }
 
 func (a *Sub2ApiAdapter) GetApiToken(baseURL, accessToken string, platformUserID int64, opt *RequestOption) (string, error) {

@@ -1,7 +1,9 @@
 package db
 
 import (
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -413,6 +415,7 @@ func ListAccountsWithSites(siteID *int64) ([]AccountWithSiteName, error) {
 type AccountToken struct {
 	ID          int64   `db:"id" json:"id"`
 	AccountID   int64   `db:"account_id" json:"account_id"`
+	UpstreamID  *string `db:"upstream_id" json:"upstream_id,omitempty"`
 	Name        string  `db:"name" json:"name"`
 	Token       string  `db:"token" json:"token"`
 	TokenGroup  *string `db:"token_group" json:"token_group"`
@@ -553,6 +556,7 @@ func EnsureAccountTokensTable() {
 		DB.MustExec(`CREATE TABLE IF NOT EXISTS account_tokens (
 			id SERIAL PRIMARY KEY,
 			account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+			upstream_id TEXT,
 			name TEXT NOT NULL,
 			token TEXT NOT NULL,
 			token_group TEXT,
@@ -563,10 +567,12 @@ func EnsureAccountTokensTable() {
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`)
+		DB.MustExec(`ALTER TABLE account_tokens ADD COLUMN IF NOT EXISTS upstream_id TEXT`)
 	} else {
 		DB.MustExec(`CREATE TABLE IF NOT EXISTS account_tokens (
 			id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
 			account_id INTEGER NOT NULL,
+			upstream_id TEXT,
 			name TEXT NOT NULL,
 			token TEXT NOT NULL,
 			token_group TEXT,
@@ -578,6 +584,26 @@ func EnsureAccountTokensTable() {
 			updated_at TEXT DEFAULT (datetime('now')),
 			FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
 		)`)
+		var columns []struct {
+			CID        int         `db:"cid"`
+			Name       string      `db:"name"`
+			Type       string      `db:"type"`
+			NotNull    int         `db:"notnull"`
+			Default    interface{} `db:"dflt_value"`
+			PrimaryKey int         `db:"pk"`
+		}
+		if err := Select(&columns, `PRAGMA table_info(account_tokens)`); err == nil {
+			hasUpstreamID := false
+			for _, column := range columns {
+				if column.Name == "upstream_id" {
+					hasUpstreamID = true
+					break
+				}
+			}
+			if !hasUpstreamID {
+				DB.MustExec(`ALTER TABLE account_tokens ADD COLUMN upstream_id TEXT`)
+			}
+		}
 	}
 }
 
@@ -597,12 +623,224 @@ func EnsureSettingsTable() {
 	}
 }
 
-
-
 func ListAccountTokens(accountID int64) ([]AccountToken, error) {
 	var tokens []AccountToken
 	err := Select(&tokens, `SELECT * FROM account_tokens WHERE account_id = ? ORDER BY id ASC`, accountID)
 	return tokens, err
+}
+
+func UpsertAccountPlatformToken(accountID int64, upstreamID, name, token, group string, enabled bool) (int64, error) {
+	upstreamID = strings.TrimSpace(upstreamID)
+	name = strings.TrimSpace(name)
+	token = strings.TrimSpace(token)
+	group = strings.TrimSpace(group)
+	if upstreamID == "" {
+		return 0, nil
+	}
+	var existing AccountToken
+	err := Get(&existing, `SELECT * FROM account_tokens WHERE account_id = ? AND upstream_id = ? LIMIT 1`, accountID, upstreamID)
+	if err == nil && existing.ID > 0 {
+		providedToken := token != ""
+		if token == "" {
+			token = strings.TrimSpace(existing.Token)
+		}
+		preserveDefault := existing.IsDefault != nil && *existing.IsDefault
+		if token != "" {
+			var manualCopies []AccountToken
+			if err := Select(&manualCopies, `SELECT * FROM account_tokens WHERE account_id = ? AND token = ? AND COALESCE(upstream_id, '') = '' AND id != ?`, accountID, token, existing.ID); err != nil {
+				return 0, err
+			}
+			for _, copy := range manualCopies {
+				if err := DeleteAccountToken(copy.ID); err != nil {
+					return 0, err
+				}
+				preserveDefault = preserveDefault || copy.IsDefault != nil && *copy.IsDefault
+			}
+		}
+		fields := map[string]interface{}{
+			"name": name, "upstream_id": upstreamID, "token_group": nilIfEmpty(group),
+			"value_status": "ready", "source": "platform", "enabled": boolDBValue(enabled), "updated_at": TimeNow(),
+			"is_default": boolDBValue(enabled && preserveDefault),
+		}
+		if strings.TrimSpace(existing.Token) == "" && token == "" {
+			fields["value_status"] = "unread"
+		}
+		if providedToken {
+			fields["token"] = token
+		}
+		if updateErr := UpdateAccountToken(existing.ID, fields); updateErr != nil {
+			return 0, updateErr
+		}
+		if !enabled {
+			if err := replaceAccountPlatformAPIKey(accountID, existing.Token); err != nil {
+				return 0, err
+			}
+			if token != existing.Token {
+				if err := replaceAccountPlatformAPIKey(accountID, token); err != nil {
+					return 0, err
+				}
+			}
+		}
+		if token != "" && enabled {
+			if existing.Token != "" && existing.Token != token {
+				if _, err := Exec(`UPDATE accounts SET api_token = ? WHERE id = ? AND api_token = ?`, token, accountID, existing.Token); err != nil {
+					return 0, err
+				}
+			}
+			if _, err := Exec(`UPDATE accounts SET api_token = ? WHERE id = ? AND COALESCE(api_token, '') = ''`, token, accountID); err != nil {
+				return 0, err
+			}
+		}
+		return existing.ID, nil
+	}
+	if err != sql.ErrNoRows {
+		return 0, err
+	}
+	if token != "" {
+		// Preserve a manually saved copy without letting CreateAccountToken
+		// select a disabled upstream key as the account credential.
+		var manual AccountToken
+		findErr := Get(&manual, `SELECT * FROM account_tokens WHERE account_id = ? AND token = ? AND COALESCE(upstream_id, '') = '' LIMIT 1`, accountID, token)
+		if findErr != nil && findErr != sql.ErrNoRows {
+			return 0, findErr
+		}
+		if findErr == nil {
+			if err := UpdateAccountToken(manual.ID, map[string]interface{}{"upstream_id": upstreamID}); err != nil {
+				return 0, err
+			}
+			return UpsertAccountPlatformToken(accountID, upstreamID, name, token, group, enabled)
+		}
+	}
+
+	now := TimeNow()
+	valueStatus := "unread"
+	if token != "" {
+		valueStatus = "ready"
+	}
+	args := []interface{}{accountID, name, token, upstreamID, nilIfEmpty(group), valueStatus, boolDBValue(enabled), boolDBValue(false), now, now}
+	query := `INSERT INTO account_tokens (account_id, name, token, upstream_id, token_group, value_status, source, enabled, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'platform', ?, ?, ?, ?)`
+	var id int64
+	if driverName == "postgres" {
+		err = DB.QueryRowx(DB.Rebind(query+` RETURNING id`), args...).Scan(&id)
+	} else {
+		result, insertErr := Exec(query, args...)
+		err = insertErr
+		if err == nil {
+			id, err = result.LastInsertId()
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	if token != "" {
+		if enabled {
+			_, err = Exec(`UPDATE accounts SET api_token = ? WHERE id = ? AND COALESCE(api_token, '') = ''`, token, accountID)
+		} else {
+			err = replaceAccountPlatformAPIKey(accountID, token)
+		}
+	}
+	return id, err
+}
+
+func GetAccountPlatformToken(accountID int64, upstreamID string) (*AccountToken, error) {
+	var token AccountToken
+	err := Get(&token, `SELECT * FROM account_tokens WHERE account_id = ? AND upstream_id = ? LIMIT 1`, accountID, strings.TrimSpace(upstreamID))
+	if err != nil {
+		return nil, err
+	}
+	return &token, nil
+}
+
+func DeleteAccountPlatformTokensExcept(accountID int64, keepIDs map[string]bool) error {
+	var stale []struct {
+		ID         int64   `db:"id"`
+		UpstreamID *string `db:"upstream_id"`
+	}
+	if err := Select(&stale, `SELECT id, upstream_id FROM account_tokens WHERE account_id = ? AND source = 'platform'`, accountID); err != nil {
+		return err
+	}
+	for _, token := range stale {
+		if token.UpstreamID == nil || strings.TrimSpace(*token.UpstreamID) == "" || keepIDs[strings.TrimSpace(*token.UpstreamID)] {
+			continue
+		}
+		if err := DeleteAccountPlatformToken(accountID, strings.TrimSpace(*token.UpstreamID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func DeleteAccountPlatformToken(accountID int64, upstreamID string) error {
+	token, err := GetAccountPlatformToken(accountID, upstreamID)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(token.Token) != "" {
+		if _, err := Exec(`DELETE FROM account_tokens WHERE account_id = ? AND token = ? AND COALESCE(upstream_id, '') = ''`, accountID, token.Token); err != nil {
+			return err
+		}
+	}
+	if err := DeleteAccountToken(token.ID); err != nil {
+		return err
+	}
+	return replaceAccountPlatformAPIKey(accountID, token.Token)
+}
+
+func replaceAccountPlatformAPIKey(accountID int64, previousKey string) error {
+	if strings.TrimSpace(previousKey) == "" {
+		return nil
+	}
+	var nextToken string
+	err := Get(&nextToken, `SELECT token FROM account_tokens WHERE account_id = ? AND token != '' AND COALESCE(enabled, ?) = ? ORDER BY is_default DESC, id ASC LIMIT 1`, accountID, boolDBValue(true), boolDBValue(true))
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	_, err = Exec(`UPDATE accounts SET api_token = ?, updated_at = ? WHERE id = ? AND api_token = ?`, nilIfEmpty(nextToken), TimeNow(), accountID, previousKey)
+	return err
+}
+
+// MergeAccountExtraConfig uses a compare-and-swap so concurrent session rotation
+// cannot be overwritten by a model refresh that started with older credentials.
+func MergeAccountExtraConfig(id int64, fields map[string]interface{}) error {
+	for attempt := 0; attempt < 5; attempt++ {
+		account, err := GetAccount(id)
+		if err != nil {
+			return err
+		}
+		oldValue := ""
+		if account.ExtraConfig != nil {
+			oldValue = *account.ExtraConfig
+		}
+		cfg := map[string]interface{}{}
+		if strings.TrimSpace(oldValue) != "" {
+			if err := json.Unmarshal([]byte(oldValue), &cfg); err != nil {
+				return fmt.Errorf("账号配置格式无效: %w", err)
+			}
+		}
+		if cfg == nil {
+			cfg = map[string]interface{}{}
+		}
+		for key, value := range fields {
+			cfg[key] = value
+		}
+		encoded, err := json.Marshal(cfg)
+		if err != nil {
+			return err
+		}
+		result, err := Exec(`UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ? AND COALESCE(extra_config, '') = ?`, string(encoded), TimeNow(), id, oldValue)
+		if err != nil {
+			return err
+		}
+		if count, err := result.RowsAffected(); err != nil {
+			return err
+		} else if count > 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("账号配置正在更新，请稍后重试")
 }
 
 func CreateAccountToken(accountID int64, name, token string) (int64, error) {
@@ -661,6 +899,7 @@ func UpdateAccountToken(id int64, fields map[string]interface{}) error {
 	allowed := map[string]bool{
 		"name":         true,
 		"token":        true,
+		"upstream_id":  true,
 		"token_group":  true,
 		"value_status": true,
 		"source":       true,

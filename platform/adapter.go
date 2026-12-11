@@ -59,10 +59,44 @@ type VerifyTokenResult struct {
 
 // ApiTokenInfo holds information about a single upstream API token.
 type ApiTokenInfo struct {
+	ID         string `json:"id,omitempty"`
 	Name       string `json:"name"`
-	Key        string `json:"key"`
+	Key        string `json:"key,omitempty"`
 	Enabled    bool   `json:"enabled"`
 	TokenGroup string `json:"tokenGroup,omitempty"`
+	HasFullKey bool   `json:"hasFullKey"`
+	Warning    string `json:"warning,omitempty"`
+}
+
+// PlatformGroup describes a group the current upstream user can select for a key.
+type PlatformGroup struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// AccountPlatformInfo contains account details exposed by the upstream session.
+type AccountPlatformInfo struct {
+	UserInfo     *UserInfo       `json:"userInfo,omitempty"`
+	CurrentGroup string          `json:"currentGroup,omitempty"`
+	Groups       []PlatformGroup `json:"groups,omitempty"`
+	Balance      *BalanceInfo    `json:"balance,omitempty"`
+	GroupsError  string          `json:"groupsError,omitempty"`
+}
+
+type CreateApiTokenInput struct {
+	Name  string `json:"name"`
+	Group string `json:"group,omitempty"`
+}
+
+// AccountManagementAdapter exposes account detail and key creation operations
+// supported by Sub2API and NewAPI compatible panels.
+type AccountManagementAdapter interface {
+	GetAccountPlatformInfo(baseURL, accessToken string, platformUserID int64, opt *RequestOption) (*AccountPlatformInfo, error)
+	GetAPIKeyModels(baseURL, apiKey string, platformUserID int64, opt *RequestOption) ([]string, error)
+	GetManagedAccountApiTokens(baseURL, accessToken string, platformUserID int64, opt *RequestOption) ([]ApiTokenInfo, error)
+	CreateAccountApiToken(baseURL, accessToken string, platformUserID int64, input CreateApiTokenInput, opt *RequestOption) (*ApiTokenInfo, error)
+	DeleteAccountApiToken(baseURL, accessToken string, platformUserID int64, tokenID string, opt *RequestOption) error
+	RevealAccountApiToken(baseURL, accessToken string, platformUserID int64, tokenID string, opt *RequestOption) (string, error)
 }
 
 type RefreshResult struct {
@@ -348,7 +382,6 @@ func AuthHeaders(accessToken string, platformUserID int64) map[string]string {
 	if platformUserID > 0 {
 		uid := fmt.Sprintf("%d", platformUserID)
 		h["New-API-User"] = uid
-		h["Veloera-User"] = uid
 		h["voapi-user"] = uid
 		h["User-id"] = uid
 		h["Rix-Api-User"] = uid
@@ -422,8 +455,8 @@ func getApiTokenWithSessionCookie(base *BaseAdapter, baseURL, accessToken string
 }
 
 // probeAlternateCookieUserID tries common user IDs via cookie to find a working one
-// that differs from currentUserID. This is a standalone package-level helper so that
-// adapters like one-api, veloera, done-hub can use it without embedding NewApiAdapter.
+// that differs from currentUserID. Adapters can use this helper without embedding
+// NewApiAdapter.
 func probeAlternateCookieUserID(baseURL, accessToken string, currentUserID int64, opt *RequestOption) int64 {
 	candidates := BuildUserIDProbeCandidates(accessToken)
 	for _, cookie := range BuildCookieCandidates(accessToken) {
@@ -444,8 +477,8 @@ func probeAlternateCookieUserID(baseURL, accessToken string, currentUserID int64
 	return 0
 }
 
-// verifyTokenWithCookieFallback implements VerifyToken for one-api family adapters
-// (one-api, veloera, done-hub) that use fetchJSONWithSessionCookie. It adds
+// verifyTokenWithCookieFallback implements VerifyToken for adapters that use
+// fetchJSONWithSessionCookie. It adds
 // alternate userId probing when the initial cookie attempt fails, matching
 // the TS adapter behavior.
 func verifyTokenWithCookieFallback(

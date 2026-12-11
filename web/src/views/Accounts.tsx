@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { Account, Site } from '../api';
-import { Plus, Edit2, Trash2, CalendarCheck, Link as LinkIcon, RefreshCw, Key, ChevronUp, ChevronDown } from 'lucide-react';
+import { Plus, Edit2, Trash2, CalendarCheck, Link as LinkIcon, RefreshCw, Key, ChevronUp, ChevronDown, List } from 'lucide-react';
+import AccountDetails from './AccountDetails';
 import { Modal } from '../components/Modal';
 import { format } from 'date-fns';
 import { useAlert } from '../components/AlertProvider';
@@ -82,6 +83,7 @@ export default function Accounts() {
   const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [detailAccount, setDetailAccount] = useState<Account | null>(null);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [rebindMode, setRebindMode] = useState(false);
   const [actionLoading, setActionLoading] = useState<{ id: number; type: 'checkin' | 'refresh' | 'toggle-checkin' | 'generate-token' } | null>(null);
@@ -407,9 +409,13 @@ export default function Accounts() {
                         />
                       </td>
                       <td className="text-textPrimary">
-                        <div className="font-semibold">
-                          {acc.username || `Account #${acc.id}`}
-                        </div>
+                        {/^(sub2api|new-api(-v\d+)?|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '') ? (
+                          <button type="button" onClick={() => setDetailAccount(acc)} className="font-semibold text-primary hover:underline text-left" title="打开账号详情">
+                            {acc.username || `Account #${acc.id}`}
+                          </button>
+                        ) : (
+                          <div className="font-semibold">{acc.username || `Account #${acc.id}`}</div>
+                        )}
                         <div className="flex gap-1 mt-1">
                           <span className={`inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-medium ${
                             resolveAccountCredentialMode(acc) === "apikey" 
@@ -513,7 +519,10 @@ export default function Accounts() {
                           <button onClick={() => handleAction(acc.id, 'rebind')} disabled={isRowLoading} className="p-1.5 text-primary hover:text-primaryHover hover:bg-primary/10 rounded-md transition-colors disabled:opacity-50" title="换绑">
                             <LinkIcon size={16} />
                           </button>
-                          {isCookieBased(acc) && /^(new-api(-v\d+)?|anyrouter|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '') && (
+                          {/^(sub2api|new-api(-v\d+)?|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '') && (
+                            <button type="button" onClick={() => setDetailAccount(acc)} className="p-1.5 text-primary hover:bg-primary/10 rounded-md transition-colors" title="账号详情 / API Key / 模型" aria-label="打开账号详情"><List size={16} /></button>
+                          )}
+                          {isCookieBased(acc) && /^(new-api(-v\d+)?|newapi-runanytime|agentrouter)$/i.test(acc.site_platform?.trim() || '') && (
                             <button onClick={() => handleAction(acc.id, 'generate-token')} disabled={isRowLoading} className="p-1.5 text-purple-600 hover:text-purple-800 hover:bg-purple-100 dark:text-purple-400 dark:hover:bg-purple-900/30 rounded-md transition-colors disabled:opacity-50" title="将 Cookie 换取为永久访问令牌">
                               {isGenTokenLoading ? <span className="w-4 h-4 border-2 border-purple-400/20 border-t-purple-400 rounded-full animate-spin inline-block align-middle" /> : <Key size={16} />}
                             </button>
@@ -545,6 +554,9 @@ export default function Accounts() {
         )}
       </div>
 
+      {detailAccount && (
+        <AccountDetails key={detailAccount.id} account={detailAccount} onClose={() => setDetailAccount(null)} onChanged={loadData} />
+      )}
       {showModal && (
         <AccountModal
           account={editingAccount}

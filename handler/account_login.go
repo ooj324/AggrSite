@@ -267,7 +267,9 @@ func LoginAccount(w http.ResponseWriter, r *http.Request) {
 
 	if len(apiTokens) > 0 {
 		for _, t := range apiTokens {
-			_, _ = db.CreateAccountToken(accountID, t.Name, t.Key)
+			if _, err := saveUpstreamAccountToken(accountID, t); err != nil {
+				slog.Warn("LoginAccount: failed to save upstream API key", "account_id", accountID, "token_id", t.ID, "err", err)
+			}
 		}
 	} else if preferredToken != "" {
 		_, _ = db.CreateAccountToken(accountID, "default", preferredToken)

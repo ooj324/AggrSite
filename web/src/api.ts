@@ -101,6 +101,65 @@ export interface Account {
   extra_config?: string;
 }
 
+export interface AccountPlatformGroup {
+  id: string;
+  name: string;
+}
+
+export interface AccountPlatformUserInfo {
+  username?: string;
+  display_name?: string;
+  email?: string;
+  role?: number;
+}
+
+export interface AccountPlatformBalance {
+  balance: number;
+  used: number;
+  quota: number;
+}
+
+export interface AccountPlatformInfo {
+  userInfo?: AccountPlatformUserInfo;
+  currentGroup?: string;
+  groups?: AccountPlatformGroup[];
+  groupsError?: string;
+  balance?: AccountPlatformBalance;
+}
+
+export interface ManagedAccountToken {
+  id: string;
+  name: string;
+  enabled: boolean;
+  tokenGroup?: string;
+  hasFullKey: boolean;
+  canReveal: boolean;
+}
+
+export interface AccountPlatformDetails {
+  info?: AccountPlatformInfo;
+  tokens: ManagedAccountToken[];
+  models: string[];
+  modelsAt?: string;
+  infoError?: string;
+  tokensError?: string;
+}
+
+export const getAccountPlatformDetails = (accountId: number) =>
+  api.get<AccountPlatformDetails>(`/api/accounts/${accountId}/platform-info`);
+
+export const createAccountPlatformToken = (accountId: number, name: string, group?: string) =>
+  api.post(`/api/accounts/${accountId}/platform-tokens`, { name, group });
+
+export const revealAccountPlatformToken = (accountId: number, tokenId: string) =>
+  api.get<{ id: string; key: string }>(`/api/accounts/${accountId}/platform-tokens/${tokenId}/reveal`);
+
+export const deleteAccountPlatformToken = (accountId: number, tokenId: string) =>
+  api.delete(`/api/accounts/${accountId}/platform-tokens/${tokenId}`);
+
+export const syncAccountPlatformModels = (accountId: number, tokenId?: string) =>
+  api.post(`/api/accounts/${accountId}/platform-models/sync`, { tokenId: tokenId || '' });
+
 export interface FailureReason {
   code: string;
   category: string;

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -519,50 +520,56 @@ func (a *NewApiAdapter) GetApiToken(baseURL, accessToken string, platformUserID 
 }
 
 func (a *NewApiAdapter) GetApiTokens(baseURL, accessToken string, platformUserID int64, opt *RequestOption) ([]ApiTokenInfo, error) {
-
-	resolvedUserID := a.discoverUserId(baseURL, accessToken, platformUserID, opt)
-	url := fmt.Sprintf("%s/api/token/?p=0&size=100", baseURL)
-	var res map[string]interface{}
-	var lastErr error
-
-	if !IsCookieSessionToken(accessToken) {
-		headers := AuthHeaders(accessToken, resolvedUserID)
-		err := a.FetchJSON(url, "GET", headers, nil, &res, opt)
-		if err == nil {
-			success, _ := res["success"].(bool)
-			if success {
-				return parseApiTokensArray(res), nil
+	userID := a.discoverUserId(baseURL, accessToken, platformUserID, opt)
+	zeroBased := false
+	return fetchAllAccountTokens(func(page int) (interface{}, error) {
+		requestPage := page
+		// Legacy NewAPI returns an array and numbers pages from zero. Newer
+		// versions return pagination metadata and clamp p=0 to their first page.
+		if page == 1 || zeroBased {
+			requestPage--
+		}
+		endpoint := fmt.Sprintf("%s/api/token/?p=%d&size=%d&page_size=%d", strings.TrimRight(baseURL, "/"), requestPage, accountTokenPageSize, accountTokenPageSize)
+		readPayload := func(response map[string]interface{}) interface{} {
+			payload := response["data"]
+			if page == 1 {
+				_, zeroBased = payload.([]interface{})
+				if metadata, ok := payload.(map[string]interface{}); ok && platformValueString(metadata["page"]) == "0" {
+					zeroBased = true
+				}
 			}
-			lastErr = fmt.Errorf("failed: %s", ExtractMessage(res))
-		} else {
-			lastErr = err
+			return payload
 		}
-		if lastErr != nil && !isCookieSessionFailureMessage(lastErr.Error()) {
-			return nil, lastErr
+		var response map[string]interface{}
+		var lastErr error
+		if !IsCookieSessionToken(accessToken) {
+			lastErr = a.FetchJSON(endpoint, http.MethodGet, AuthHeaders(accessToken, userID), nil, &response, opt)
+			if lastErr == nil {
+				if success, _ := response["success"].(bool); success {
+					return readPayload(response), nil
+				}
+				lastErr = fmt.Errorf("读取 API Key 列表失败: %s", ExtractMessage(response))
+			}
+			if !isCookieSessionFailureMessage(lastErr.Error()) {
+				return nil, lastErr
+			}
 		}
-	}
-
-	cookieCandidates := BuildCookieCandidates(accessToken)
-	for _, cookie := range cookieCandidates {
-		var cookieRes map[string]interface{}
-		cookieHeaders := CookieUserIDHeaders(resolvedUserID)
-
-		_, err := FetchJSONWithCookieRetry(url, "GET", cookie, cookieHeaders, nil, &cookieRes, opt)
-		if err != nil {
-			lastErr = err
-			continue
+		for _, cookie := range BuildCookieCandidates(accessToken) {
+			response = nil
+			_, lastErr = FetchJSONWithCookieRetry(endpoint, http.MethodGet, cookie, CookieUserIDHeaders(userID), nil, &response, opt)
+			if lastErr != nil {
+				continue
+			}
+			if success, _ := response["success"].(bool); success {
+				return readPayload(response), nil
+			}
+			lastErr = fmt.Errorf("读取 API Key 列表失败: %s", ExtractMessage(response))
 		}
-		success, _ := cookieRes["success"].(bool)
-		if success {
-			return parseApiTokensArray(cookieRes), nil
+		if lastErr == nil {
+			lastErr = fmt.Errorf("没有可用的账号会话")
 		}
-		lastErr = fmt.Errorf("cookie failed: %s", ExtractMessage(cookieRes))
-	}
-
-	if lastErr != nil {
 		return nil, lastErr
-	}
-	return nil, fmt.Errorf("failed to fetch api tokens")
+	}, parseApiTokensArray)
 }
 
 func (a *NewApiAdapter) GetModels(baseURL, accessToken string, platformUserID int64, opt *RequestOption) ([]string, error) {
@@ -802,8 +809,15 @@ func parseApiTokensArray(payload interface{}) []ApiTokenInfo {
 				}
 			}
 
+			id := platformTokenID(m["id"])
+			if rawID, exists := m["id"]; exists && rawID != nil && id == "" {
+				continue
+			}
 			key, _ := m["key"].(string)
 			key = strings.TrimSpace(key)
+			if strings.ContainsAny(key, "*•") {
+				key = ""
+			}
 			name, _ := m["name"].(string)
 			name = strings.TrimSpace(name)
 			if name == "" {
@@ -822,8 +836,9 @@ func parseApiTokensArray(payload interface{}) []ApiTokenInfo {
 				group = strings.TrimSpace(tg)
 			}
 
-			if key != "" {
+			if key != "" || id != "" {
 				tokens = append(tokens, ApiTokenInfo{
+					ID:         id,
 					Name:       name,
 					Key:        key,
 					Enabled:    enabled,

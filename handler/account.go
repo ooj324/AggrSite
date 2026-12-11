@@ -738,7 +738,9 @@ func CreateAccount(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				for _, t := range tokens {
-					db.CreateAccountToken(id, t.Name, t.Key)
+					if _, err := saveUpstreamAccountToken(id, t); err != nil {
+						slog.Warn("Failed to save upstream API key", "account_id", id, "token_id", t.ID, "err", err)
+					}
 				}
 			}
 		}

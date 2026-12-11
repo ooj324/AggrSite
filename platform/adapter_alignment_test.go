@@ -10,7 +10,6 @@ func TestAuthHeadersSendCompatibilityUserIDHeaders(t *testing.T) {
 	headers := AuthHeaders("session-token", 42)
 	for _, name := range []string{
 		"New-API-User",
-		"Veloera-User",
 		"voapi-user",
 		"User-id",
 		"Rix-Api-User",
@@ -24,7 +23,6 @@ func TestAuthHeadersSendCompatibilityUserIDHeaders(t *testing.T) {
 	cookieHeaders := CookieUserIDHeaders(42)
 	for _, name := range []string{
 		"New-Api-User",
-		"Veloera-User",
 		"voapi-user",
 		"User-id",
 		"Rix-Api-User",
@@ -43,7 +41,7 @@ func TestBaseGetApiTokensAcceptsDataArrayWithoutSuccessEnvelope(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":[{"key":" sk-onehub ","name":" main ","status":1,"token_group":" vip "}]}`))
+		_, _ = w.Write([]byte(`{"data":[{"key":" sk-example ","name":" main ","status":1,"token_group":" vip "}]}`))
 	}))
 	defer server.Close()
 
@@ -55,7 +53,7 @@ func TestBaseGetApiTokensAcceptsDataArrayWithoutSuccessEnvelope(t *testing.T) {
 	if len(tokens) != 1 {
 		t.Fatalf("unexpected tokens: %+v", tokens)
 	}
-	if tokens[0].Key != "sk-onehub" || tokens[0].Name != "main" || tokens[0].TokenGroup != "vip" || !tokens[0].Enabled {
+	if tokens[0].Key != "sk-example" || tokens[0].Name != "main" || tokens[0].TokenGroup != "vip" || !tokens[0].Enabled {
 		t.Fatalf("unexpected token normalization: %+v", tokens[0])
 	}
 }
