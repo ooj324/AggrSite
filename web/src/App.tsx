@@ -1,60 +1,45 @@
 import { useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate, NavLink } from 'react-router-dom';
-import { getAuthToken, setAuthToken } from './utils';
+import { Routes, Route, Navigate, useNavigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { extractErrorMessage, getAuthToken, setAuthToken } from './utils';
 import { api } from './api';
-
-// Icons
-import { LayoutDashboard, Globe, Users, History, Settings as SettingsIcon, LogOut, Moon, Sun } from 'lucide-react';
-
-// Views
+import {
+  LayoutDashboard, Globe2, Users, History, Settings as SettingsIcon, LogOut,
+  Moon, Sun, ArrowUpRight, ArrowRight, ShieldCheck, Layers3, Menu, X, ChevronRight,
+  Eye, EyeOff, Wallet, CalendarCheck, Command,
+} from 'lucide-react';
 import Dashboard from './views/Dashboard';
 import Sites from './views/Sites';
 import Accounts from './views/Accounts';
 import Logs from './views/Logs';
 import Settings from './views/Settings';
 
-const LogoIcon = ({ size = 32 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <defs>
-      <linearGradient id="aggr-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#4f46e5" />
-        <stop offset="100%" stopColor="#06b6d4" />
-      </linearGradient>
-    </defs>
-    <circle cx="12" cy="12" r="3.5" fill="url(#aggr-gradient)" stroke="none" />
-    <circle cx="12" cy="12" r="6" stroke="url(#aggr-gradient)" strokeWidth="1.2" strokeDasharray="2 2" opacity={0.6} />
-    <circle cx="12" cy="12" r="9" stroke="url(#aggr-gradient)" strokeWidth="1.2" strokeDasharray="3 3" opacity={0.4} />
-    
-    <circle cx="6" cy="6" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-    <path d="M6.8 6.8C8.5 8.5 10 10 12 12" stroke="url(#aggr-gradient)" strokeWidth="1.5" />
-    
-    <circle cx="18" cy="6" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-    <path d="M17.2 6.8C15.5 8.5 14 10 12 12" stroke="url(#aggr-gradient)" strokeWidth="1.5" />
-    
-    <circle cx="6" cy="18" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-    <path d="M6.8 17.2C8.5 15.5 10 14 12 12" stroke="url(#aggr-gradient)" strokeWidth="1.5" />
-    
-    <circle cx="18" cy="18" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-    <path d="M17.2 17.2C15.5 15.5 14 14 12 12" stroke="url(#aggr-gradient)" strokeWidth="1.5" />
-  </svg>
-);
+function Brand({ compact = false }: { compact?: boolean }) {
+  return (
+    <span className="brand">
+      <span className="brand-mark"><Layers3 size={23} strokeWidth={1.8} /></span>
+      {!compact && <span className="brand-name">Aggr<span>Site</span><small>API WORKSPACE</small></span>}
+    </span>
+  );
+}
 
 function Login() {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showToken, setShowToken] = useState(false);
   const navigate = useNavigate();
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!token.trim() || loading) return;
     setError('');
     setLoading(true);
     try {
-      setAuthToken(token);
+      setAuthToken(token.trim());
       await api.get('/api/platforms');
-      navigate('/');
-    } catch (err: any) {
-      setError('无效的 Token 或服务器错误');
+      navigate('/', { replace: true });
+    } catch (err) {
+      setError(`登录失败：${extractErrorMessage(err)}`);
       setAuthToken('');
     } finally {
       setLoading(false);
@@ -62,177 +47,138 @@ function Login() {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen p-4 bg-background">
-      <div className="flex flex-col md:flex-row w-full max-w-[880px] bg-surface rounded-2xl shadow-xl overflow-hidden animate-scale-in border border-border">
-        {/* Brand Panel */}
-        <section className="hidden md:flex flex-col justify-between w-1/2 p-12 bg-gradient-to-br from-primary/10 to-info/10 border-r border-border">
-          <div>
-            <div className="flex items-center justify-center w-16 h-16 bg-surface rounded-2xl shadow-sm border border-white/20 mb-8">
-              <LogoIcon size={40} />
-            </div>
-            <div className="text-[32px] font-bold text-textPrimary tracking-tight mb-2">AggrSite</div>
-            <div className="text-[13px] font-bold text-primary tracking-[0.2em] uppercase mb-6">统一 API 聚合器</div>
-            <p className="text-[15px] text-textSecondary leading-relaxed max-w-[280px]">
-              无缝管理您的账户、API 密钥并追踪多个平台的使用情况。
-            </p>
+    <div className="login-page">
+      <section className="login-story">
+        <Brand />
+        <div className="login-story-content">
+          <span className="login-kicker"><span /> 为每一个 API 连接，井然有序。</span>
+          <h1>多平台。<br />一个<span>工作空间。</span></h1>
+          <p>让分散的账户回到一处。<br />从余额管理到自动签到，一览全局，轻松掌控。</p>
+          <div className="login-orbit" aria-hidden="true">
+            <div className="orbit-ring orbit-ring-outer" />
+            <div className="orbit-ring orbit-ring-inner" />
+            <div className="orbit-center"><Layers3 size={36} strokeWidth={1.3} /></div>
+            <div className="orbit-node orbit-node-one"><Globe2 size={22} /><span>站点连接</span></div>
+            <div className="orbit-node orbit-node-two"><Wallet size={22} /><span>资产总览</span></div>
+            <div className="orbit-node orbit-node-three"><CalendarCheck size={22} /><span>自动签到</span></div>
           </div>
-          <div className="text-[12px] text-textMuted font-medium">
-            &copy; {new Date().getFullYear()} Metapi. All rights reserved.
-          </div>
-        </section>
-
-        {/* Auth Panel */}
-        <section className="flex flex-col justify-center w-full md:w-1/2 p-8 sm:p-12 lg:p-16">
-          <div className="text-[12px] font-bold text-primary tracking-[0.15em] uppercase mb-4">管理员门户</div>
-          <h2 className="text-[28px] font-bold text-textPrimary tracking-tight mb-2">登录</h2>
-          <p className="text-[14px] text-textSecondary mb-8">请输入您的管理员 Token 以继续。</p>
-          
-          <form onSubmit={handleLogin} className="flex flex-col gap-5">
-            <div>
-              <label className="block text-[13px] font-semibold text-textPrimary mb-2" htmlFor="admin-token-input">
-                管理员 Token
-              </label>
-              <input
-                id="admin-token-input"
-                type="password"
-                placeholder="••••••••••••••••"
-                className="w-full px-4 py-3 bg-background border border-border rounded-xl text-[14px] text-textPrimary placeholder:text-textMuted focus:outline-none focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all font-mono"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                autoFocus
-              />
+        </div>
+        <div className="login-story-footer"><span>为高效管理而生</span><span>AggrSite © {new Date().getFullYear()}</span></div>
+      </section>
+      <section className="login-form-panel">
+        <div className="login-mobile-brand"><Brand /></div>
+        <div className="login-form-content animate-fade-in">
+          <span className="login-form-icon"><Command size={24} strokeWidth={1.6} /></span>
+          <p className="eyebrow">YOUR WORKSPACE, CONNECTED</p>
+          <h2>欢迎回来</h2>
+          <p className="login-description">登录控制台，掌握所有平台的最新状态。</p>
+          <form onSubmit={handleLogin}>
+            <label htmlFor="admin-token-input">管理员 Token</label>
+            <div className="login-token-field">
+              <ShieldCheck size={18} />
+              <input id="admin-token-input" type={showToken ? 'text' : 'password'} placeholder="输入您的管理员访问令牌" value={token} onChange={event => setToken(event.target.value)} autoFocus autoComplete="current-password" required aria-describedby={error ? 'login-error' : 'token-help'} aria-invalid={!!error} />
+              <button type="button" onClick={() => setShowToken(previous => !previous)} aria-label={showToken ? '隐藏 Token' : '显示 Token'}>{showToken ? <EyeOff size={17} /> : <Eye size={17} />}</button>
             </div>
-            {error && (
-              <div className="px-4 py-3 bg-dangerSoft text-danger rounded-xl text-[13px] font-medium animate-shake border border-danger/20">
-                {error}
-              </div>
-            )}
-            <button
-              type="submit"
-              disabled={loading || !token}
-              className="relative flex items-center justify-center w-full px-4 py-3 mt-2 text-[14px] font-medium text-white bg-primary rounded-xl transition-all duration-200 hover:bg-primaryHover hover:-translate-y-px hover:shadow-lg hover:shadow-primary/25 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none"
-            >
-              {loading ? <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : '进入系统'}
+            <p id="token-help" className="login-help">使用部署时配置的管理员 Token 访问工作空间。</p>
+            {error && <div id="login-error" role="alert" className="login-error">{error}</div>}
+            <button type="submit" disabled={loading || !token.trim()} className="btn btn-primary login-submit">
+              {loading ? <><span className="button-spinner" />正在验证</> : <>进入工作空间<ArrowRight size={18} /></>}
             </button>
           </form>
-        </section>
-      </div>
+          <div className="login-security"><ShieldCheck size={15} /><span>专属管理入口 · Token 身份验证</span></div>
+        </div>
+        <p className="login-bottom-note">连接更简单，管理更从容。</p>
+      </section>
     </div>
   );
 }
 
-function Layout({ children }: { children: React.ReactNode }) {
+const navItems = [
+  { path: '/', label: '总览', english: 'Overview', icon: LayoutDashboard },
+  { path: '/sites', label: '站点管理', english: 'Sites', icon: Globe2 },
+  { path: '/accounts', label: '账户管理', english: 'Accounts', icon: Users },
+  { path: '/logs', label: '日志与事件', english: 'Activity', icon: History },
+  { path: '/settings', label: '系统设置', english: 'Settings', icon: SettingsIcon },
+];
+
+function Layout() {
   const navigate = useNavigate();
-  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
-    return (localStorage.getItem('theme') as 'light' | 'dark') || 'light';
-  });
+  const location = useLocation();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => localStorage.getItem('theme') === 'dark' ? 'dark' : 'light');
+  const currentPage = navItems.find(item => item.path === location.pathname) || navItems[0];
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
     localStorage.setItem('theme', themeMode);
   }, [themeMode]);
 
-  const navItems = [
-    { path: '/', label: '仪表盘', icon: LayoutDashboard },
-    { path: '/sites', label: '站点', icon: Globe },
-    { path: '/accounts', label: '账户', icon: Users },
-    { path: '/logs', label: '日志', icon: History },
-    { path: '/settings', label: '设置', icon: SettingsIcon },
-  ];
+  useEffect(() => {
+    document.title = `${currentPage.label} · AggrSite`;
+    setMobileOpen(false);
+  }, [location.pathname, currentPage.label]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setMobileOpen(false); };
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', onKeyDown); };
+  }, [mobileOpen]);
 
   const handleLogout = () => {
     localStorage.removeItem('aggrsite_token');
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
-
-  const toggleTheme = () => {
-    setThemeMode(prev => prev === 'light' ? 'dark' : 'light');
-  };
-
-  const iconBtnClass = "w-8 h-8 flex items-center justify-center rounded-lg text-textSecondary hover:text-textPrimary hover:bg-black/5 dark:hover:bg-white/10 transition-colors";
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <header className="fixed top-0 left-0 right-0 h-14 bg-surface/80 backdrop-blur-lg border-b border-border z-40 flex items-center justify-between px-4 sm:px-6">
-        <div className="flex items-center gap-3">
-          <LogoIcon size={26} />
-          <span className="font-bold text-[16px] tracking-tight text-textPrimary hidden sm:block">AggrSite</span>
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link">跳转到主要内容</a>
+      {mobileOpen && <button className="sidebar-backdrop" aria-label="关闭导航" onClick={() => setMobileOpen(false)} />}
+      <aside className={`app-sidebar ${mobileOpen ? 'is-open' : ''}`} aria-label="主导航">
+        <NavLink to="/" className="sidebar-brand" aria-label="AggrSite 总览"><Brand /></NavLink>
+        <button className="sidebar-close" aria-label="关闭导航" onClick={() => setMobileOpen(false)}><X size={20} /></button>
+        <div className="workspace-switch"><span className="workspace-avatar">A</span><div><strong>我的工作空间</strong><span>个人 API 管理中心</span></div><span className="workspace-indicator" /></div>
+        <div className="nav-section-label">工作空间 <span>WORKSPACE</span></div>
+        <nav>
+          {navItems.slice(0, 4).map(({ path, label, icon: Icon }) => <NavLink key={path} end={path === '/'} to={path} className={({ isActive }) => `sidebar-link ${isActive ? 'is-active' : ''}`}><Icon size={19} strokeWidth={1.7} /><span>{label}</span><ChevronRight size={14} className="nav-arrow" /></NavLink>)}
+        </nav>
+        <div className="nav-section-label nav-section-system">偏好设置 <span>PREFERENCES</span></div>
+        <NavLink to="/settings" className={({ isActive }) => `sidebar-link ${isActive ? 'is-active' : ''}`}><SettingsIcon size={19} strokeWidth={1.7} /><span>系统设置</span><ChevronRight size={14} className="nav-arrow" /></NavLink>
+        <div className="sidebar-bottom">
+          <div className="sidebar-tip"><span className="tip-icon"><Layers3 size={20} strokeWidth={1.5} /></span><strong>让管理自动发生</strong><p>设置定时任务，让签到和余额同步自动完成。</p><NavLink to="/settings">配置自动化 <ArrowUpRight size={14} /></NavLink></div>
+          <div className="sidebar-profile"><span className="profile-avatar">AD</span><div><strong>管理员</strong><span>Administrator</span></div><button onClick={handleLogout} title="退出登录" aria-label="退出登录"><LogOut size={17} /></button></div>
         </div>
-        
-        <div className="flex items-center gap-2 sm:gap-3">
-
-          
-          <button
-            className={iconBtnClass}
-            onClick={toggleTheme}
-            aria-label="切换主题"
-          >
-            {themeMode === 'light' ? <Moon size={18} /> : <Sun size={18} />}
-          </button>
-
-          <button onClick={handleLogout} className="w-8 h-8 flex items-center justify-center rounded-lg text-danger/80 hover:text-danger hover:bg-dangerSoft transition-colors" title="退出登录">
-            <LogOut size={18} />
-          </button>
-        </div>
-      </header>
-
-      <div className="flex flex-1 pt-14">
-        <aside className="fixed left-0 top-14 bottom-0 w-[64px] lg:w-[240px] bg-surface border-r border-border overflow-y-auto z-30 transition-all duration-300">
-          <div className="p-3 lg:p-4 flex flex-col gap-1.5">
-            <div className="hidden lg:block px-3 py-2 text-[11px] font-bold text-textMuted uppercase tracking-wider mb-1">
-              控制台
-            </div>
-            {navItems.map(item => {
-              const Icon = item.icon;
-              return (
-                <NavLink 
-                  key={item.path} 
-                  to={item.path} 
-                  className={({ isActive }) => 
-                    `flex items-center justify-center lg:justify-start gap-3 p-3 lg:px-3 lg:py-2.5 rounded-xl transition-all ${
-                      isActive 
-                        ? 'bg-primary/10 text-primary font-semibold' 
-                        : 'text-textSecondary hover:text-textPrimary hover:bg-black/5 dark:hover:bg-white/5 font-medium'
-                    }`
-                  }
-                  title={item.label}
-                >
-                  <Icon size={20} />
-                  <span className="hidden lg:block text-[13.5px]">{item.label}</span>
-                </NavLink>
-              );
-            })}
-          </div>
-        </aside>
-
-        <main className="flex-1 ml-[64px] lg:ml-[240px] p-4 sm:p-6 lg:p-8 transition-all duration-300">
-          <div className="w-full">
-            {children}
-          </div>
-        </main>
+      </aside>
+      <div className="app-body">
+        <header className="app-topbar">
+          <div className="topbar-left"><button className="mobile-menu icon-button" onClick={() => setMobileOpen(true)} aria-label="打开导航" aria-expanded={mobileOpen}><Menu size={21} /></button><span className="breadcrumb-root">工作空间</span><ChevronRight size={13} /><span className="breadcrumb-current">{currentPage.label}</span></div>
+          <div className="topbar-right"><span className="topbar-date">{new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())}</span><span className="topbar-divider" /><button className="icon-button" onClick={() => setThemeMode(previous => previous === 'light' ? 'dark' : 'light')} aria-label={themeMode === 'light' ? '切换深色模式' : '切换浅色模式'} title={themeMode === 'light' ? '切换深色模式' : '切换浅色模式'}>{themeMode === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button><span className="topbar-avatar" title="管理员">A</span></div>
+        </header>
+        <main id="main-content" className="app-main"><Outlet /></main>
+        <footer className="app-footer"><span>AggrSite <span className="footer-dot">·</span> 连接有序，管理自如。</span><span>YOUR APIS. ONE PLACE.</span></footer>
       </div>
     </div>
   );
 }
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const token = getAuthToken();
-  if (!token) return <Navigate to="/login" />;
-  return <Layout>{children}</Layout>;
+function ProtectedLayout() {
+  return getAuthToken() ? <Layout /> : <Navigate to="/login" replace />;
 }
 
-function App() {
+export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-      <Route path="/sites" element={<ProtectedRoute><Sites /></ProtectedRoute>} />
-      <Route path="/accounts" element={<ProtectedRoute><Accounts /></ProtectedRoute>} />
-      <Route path="/logs" element={<ProtectedRoute><Logs /></ProtectedRoute>} />
-      <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
-      <Route path="*" element={<Navigate to="/" />} />
+      <Route element={<ProtectedLayout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="sites" element={<Sites />} />
+        <Route path="accounts" element={<Accounts />} />
+        <Route path="logs" element={<Logs />} />
+        <Route path="settings" element={<Settings />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
-
-export default App;

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { SchedulerStatus } from '../api';
 import { getAuthToken } from '../utils';
-import { RefreshCw, Save, Settings as SettingsIcon, ShieldCheck, Play } from 'lucide-react';
+import { RefreshCw, Save, Settings as SettingsIcon, ShieldCheck, Play, Database, Download, Upload, Clock3 } from 'lucide-react';
+import { PageHeader, StatusBadge } from '../components/ui';
 import { useAlert } from '../components/AlertProvider';
 
 export default function Settings() {
@@ -24,7 +25,7 @@ export default function Settings() {
     TURNSTILE_AUTO_SOLVE: 'true',
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [
@@ -71,11 +72,9 @@ export default function Settings() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [showAlert]);
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { void loadData(); }, [loadData]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,16 +125,14 @@ export default function Settings() {
 
   const inputClass = "w-full px-3.5 py-2.5 bg-background border border-border rounded-lg text-[13px] text-textPrimary placeholder:text-textMuted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/30 transition-all font-mono";
   const selectClass = "w-full px-3.5 py-2.5 bg-background border border-border rounded-lg text-[13px] text-textPrimary focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/30 transition-all";
-  const btnClass = "relative inline-flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-primary rounded-sm transition-all duration-200 hover:bg-primaryHover hover:-translate-y-px hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
-  const btnSecondaryClass = "relative inline-flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-textPrimary bg-surface border border-border rounded-sm transition-all duration-200 hover:bg-surfaceHover hover:-translate-y-px hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
+  const btnClass = 'btn btn-primary';
+  const btnSecondaryClass = 'btn btn-secondary';
 
   return (
     <div className="animate-fade-in">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h2 className="text-[22px] font-bold tracking-tight text-textPrimary m-0">系统设置</h2>
-      </div>
-
-      <form onSubmit={handleSave} className="flex flex-col gap-6">
+      <PageHeader eyebrow="WORKSPACE PREFERENCES" title="系统设置" description="配置自动化，让工作空间按您的节奏运行。" actions={<button type="submit" form="settings-form" disabled={saving} className={btnClass}>{saving ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}{saving ? '保存中…' : '保存全部设置'}</button>} />
+      <div className="settings-status-bar"><div><Clock3 size={15} /><span>自动化调度</span><StatusBadge tone={status?.running ? 'success' : 'neutral'}>{status?.running ? '运行中' : '已暂停'}</StatusBadge></div><span>任务时区 · {status?.timezone || '服务器本地'}</span></div>
+      <form id="settings-form" onSubmit={handleSave} className="flex flex-col gap-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* 系统与调度器配置 */}
           <div className="bg-surface rounded-xl p-6 border border-border shadow-sm">
@@ -229,7 +226,7 @@ export default function Settings() {
                     </div>
                   </div>
                   <span className={`shrink-0 rounded-sm px-2 py-1 text-[12px] font-medium ${status?.managed_refresh_running ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
-                    {status?.managed_refresh_running ? 'Running' : 'Stopped'}
+                    {status?.managed_refresh_running ? '运行中' : '已暂停'}
                   </span>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-3 text-[12px]">
@@ -313,7 +310,7 @@ export default function Settings() {
                   onChange={e => setFormData({...formData, TURNSTILE_AUTO_SOLVE: e.target.checked ? 'true' : 'false'})}
                 />
                 <label htmlFor="turnstile_auto_solve" className="text-[13px] font-medium text-textPrimary cursor-pointer select-none">
-                  启用自动求解（遇到 TURNSTILE_REQUIRED 时自动调用打码）
+                  自动处理签到中的 Turnstile 验证
                 </label>
               </div>
 
@@ -343,7 +340,7 @@ export default function Settings() {
           <div className="bg-surface rounded-xl p-6 border border-border shadow-sm">
             <div className="flex items-center gap-3 mb-6 pb-4 border-b border-border">
               <div className="w-10 h-10 rounded-xl bg-infoSoft text-info flex items-center justify-center shrink-0">
-                <SettingsIcon size={20} />
+                <Database size={20} />
               </div>
               <div>
                 <h2 className="text-[18px] font-semibold m-0 text-textPrimary">数据管理</h2>
@@ -366,7 +363,7 @@ export default function Settings() {
                   }}
                   className={btnSecondaryClass}
                 >
-                  导出为 JSON
+                  <Download size={14} />导出为 JSON
                 </button>
               </div>
 
@@ -406,7 +403,7 @@ export default function Settings() {
                     disabled={saving}
                     className={btnClass}
                   >
-                    选择备份文件
+                    <Upload size={14} />选择备份文件
                   </button>
                 </div>
               </div>

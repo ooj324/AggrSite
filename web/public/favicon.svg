@@ -1,24 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <defs>
-    <linearGradient id="aggr-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4f46e5" />
-      <stop offset="100%" stop-color="#06b6d4" />
-    </linearGradient>
-  </defs>
-  <circle cx="12" cy="12" r="3.5" fill="url(#aggr-gradient)" stroke="none" />
-  
-  <circle cx="12" cy="12" r="6" stroke="url(#aggr-gradient)" stroke-width="1.2" stroke-dasharray="2 2" opacity="0.6" />
-  <circle cx="12" cy="12" r="9" stroke="url(#aggr-gradient)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.4" />
-  
-  <circle cx="6" cy="6" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-  <path d="M6.8 6.8C8.5 8.5 10 10 12 12" stroke="url(#aggr-gradient)" stroke-width="1.5" />
-  
-  <circle cx="18" cy="6" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-  <path d="M17.2 6.8C15.5 8.5 14 10 12 12" stroke="url(#aggr-gradient)" stroke-width="1.5" />
-  
-  <circle cx="6" cy="18" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-  <path d="M6.8 17.2C8.5 15.5 10 14 12 12" stroke="url(#aggr-gradient)" stroke-width="1.5" />
-  
-  <circle cx="18" cy="18" r="1.2" fill="url(#aggr-gradient)" stroke="none" />
-  <path d="M17.2 17.2C15.5 15.5 14 14 12 12" stroke="url(#aggr-gradient)" stroke-width="1.5" />
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+  <rect width="40" height="40" rx="12" fill="#19392c"/>
+  <g stroke="#c4dfa7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m20 9 12 6-12 6-12-6 12-6Z"/>
+    <path d="m8 20 12 6 12-6M8 25l12 6 12-6"/>
+  </g>
 </svg>

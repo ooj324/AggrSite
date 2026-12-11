@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { AlertModal } from './AlertModal';
 
@@ -11,10 +11,9 @@ const AlertContext = createContext<AlertContextType | undefined>(undefined);
 export function AlertProvider({ children }: { children: ReactNode }) {
   const [alertQueue, setAlertQueue] = useState<string[]>([]);
 
-  const showAlert = (message: string) => {
-    // Standardize newline formatting if needed
+  const showAlert = useCallback((message: string) => {
     setAlertQueue((prev) => [...prev, message]);
-  };
+  }, []);
 
   useEffect(() => {
     const originalAlert = window.alert;
@@ -24,7 +23,7 @@ export function AlertProvider({ children }: { children: ReactNode }) {
     return () => {
       window.alert = originalAlert;
     };
-  }, []);
+  }, [showAlert]);
 
   const handleClose = () => {
     setAlertQueue((prev) => prev.slice(1));

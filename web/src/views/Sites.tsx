@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { api, detectSite, pingSite } from '../api';
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../api';
 import type { Site } from '../api';
-import { Plus, Edit2, Trash2, Activity } from 'lucide-react';
+import { Activity, Check, ExternalLink, Globe2, Layers3, Plus, ShieldCheck, Trash2, Wallet, X } from 'lucide-react';
+import { EmptyState, PageHeader, SearchInput, StatusBadge, SummaryStrip, TableSkeleton } from '../components/ui';
 import { Modal } from '../components/Modal';
 import { useAlert } from '../components/AlertProvider';
 
@@ -18,296 +19,131 @@ const guessPlatformFromUrl = (url: string) => {
 
 export default function Sites() {
   const { showAlert } = useAlert();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterPlatform, setFilterPlatform] = useState('all');
   const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingSite, setEditingSite] = useState<Site | null>(null);
   const [platforms, setPlatforms] = useState<string[]>([]);
-  
-  // Selection & Batch
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [batchLoading, setBatchLoading] = useState(false);
-
-  // Sorting
+  const [pinging, setPinging] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState<'custom' | 'balance'>('custom');
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
-      const [sitesRes, platRes] = await Promise.all([
-        api.get('/api/sites'),
-        api.get('/api/platforms')
-      ]);
-      setSites((sitesRes as any) || []);
-      setPlatforms((platRes as any) || []);
-    } catch (err: any) {
-      console.error(err);
-      showAlert(`加载失败: ${err}`);
+      const [siteResults, platformResults] = await Promise.all([api.get('/api/sites'), api.get('/api/platforms')]);
+      setSites((siteResults as unknown as Site[]) || []);
+      setPlatforms((platformResults as unknown as string[]) || []);
+    } catch (error) {
+      showAlert(`加载失败：${error}`);
     } finally {
       setLoading(false);
     }
-  };
+  }, [showAlert]);
+  useEffect(() => { void loadData(); }, [loadData]);
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  const filteredSites = sites.filter(site => {
+    if (filterPlatform !== 'all' && site.platform !== filterPlatform) return false;
+    const search = searchQuery.trim().toLowerCase();
+    return !search || [site.name, site.url, site.platform].some(value => value.toLowerCase().includes(search));
+  }).sort((left, right) => sortBy === 'balance'
+    ? (right.total_balance || 0) - (left.total_balance || 0)
+    : (left.sort_order || 0) - (right.sort_order || 0) || left.id - right.id);
 
+  const openEdit = (site?: Site) => { setEditingSite(site || null); setShowModal(true); };
   const handleDelete = async (id: number) => {
-    if (!confirm('您确定要删除此站点吗？关联账号也会被一并删除。')) return;
+    if (!window.confirm('您确定要删除此站点吗？关联账户也会被一并删除。')) return;
     try {
       await api.delete(`/api/sites/${id}`);
-      setSelectedIds(selectedIds.filter(x => x !== id));
-      loadData();
-    } catch (err: any) {
-      showAlert(`错误: ${err}`);
-    }
+      setSelectedIds(previous => previous.filter(selected => selected !== id));
+      await loadData();
+    } catch (error) { showAlert(`删除失败：${error}`); }
   };
-
   const handleToggleStatus = async (site: Site) => {
-    const newStatus = site.status === 'active' ? 'disabled' : 'active';
-    if (newStatus === 'disabled') {
-      if (!confirm(`确定要禁用站点 [${site.name}] 吗？\n所有关联账号将被归档隐藏，重新启用站点时自动还原。`)) return;
-    }
-    try {
-      await api.put(`/api/sites/${site.id}`, { status: newStatus });
-      loadData();
-    } catch (err: any) {
-      showAlert(`错误: ${err}`);
-    }
+    const status = site.status === 'active' ? 'disabled' : 'active';
+    if (status === 'disabled' && !window.confirm(`确定要禁用站点「${site.name}」吗？其关联账户将暂时归档。`)) return;
+    try { await api.put(`/api/sites/${site.id}`, { status }); await loadData(); }
+    catch (error) { showAlert(`状态更新失败：${error}`); }
   };
-
   const handleBatchAction = async (action: string) => {
-    if (selectedIds.length === 0) return;
-    if (action === 'delete') {
-      if (!confirm(`确定要删除选中的 ${selectedIds.length} 个站点吗？关联账号也会被一并删除。`)) return;
-    } else if (action === 'disable') {
-      if (!confirm(`确定要禁用选中的 ${selectedIds.length} 个站点吗？所有关联账号将被归档隐藏，重新启用站点时自动还原。`)) return;
-    }
-
+    if (!selectedIds.length) return;
+    if (['delete', 'disable'].includes(action) && !window.confirm(action === 'delete'
+      ? `确定删除选中的 ${selectedIds.length} 个站点及其关联账户吗？`
+      : `确定禁用选中的 ${selectedIds.length} 个站点吗？关联账户将被暂时归档。`)) return;
     setBatchLoading(true);
     try {
-      const res = await api.post('/api/sites/batch', { ids: selectedIds, action });
-      const data = res as any;
-      if (data.failedItems && data.failedItems.length > 0) {
-        showAlert(`部分操作失败:\n` + data.failedItems.map((f: any) => `ID ${f.id}: ${f.message}`).join('\n'));
-      }
+      const response = await api.post('/api/sites/batch', { ids: selectedIds, action }) as any;
+      if (response?.failedItems?.length) showAlert(`部分站点操作失败：\n${response.failedItems.map((item: any) => `${item.id}: ${item.message}`).join('\n')}`);
+      else showAlert(`已完成对 ${selectedIds.length} 个站点的操作。`);
       setSelectedIds([]);
-      loadData();
-    } catch (err: any) {
-      showAlert(`错误: ${err}`);
-    } finally {
-      setBatchLoading(false);
-    }
+      await loadData();
+    } catch (error) { showAlert(`批量操作失败：${error}`); }
+    finally { setBatchLoading(false); }
   };
-
-  const toggleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedIds(sortedSites.map(s => s.id));
-    } else {
-      setSelectedIds([]);
-    }
-  };
-
-  const toggleSelect = (id: number, checked: boolean) => {
-    if (checked) {
-      setSelectedIds([...selectedIds, id]);
-    } else {
-      setSelectedIds(selectedIds.filter(x => x !== id));
-    }
-  };
-
-  const sortedSites = [...sites].sort((a, b) => {
-    if (sortBy === 'balance') {
-      return (b.total_balance || 0) - (a.total_balance || 0);
-    }
-    // 'custom' sort -> usually we sort by sort_order but since we don't have it exposed yet, fallback to ID
-    return a.id - b.id;
-  });
-
-  const openEdit = (site?: Site) => {
-    setEditingSite(site || null);
-    setShowModal(true);
-  };
-
-  const handleListPing = async (url: string) => {
+  const handlePing = async (site: Site) => {
+    setPinging(site.id);
     try {
-      const response: any = await pingSite(url);
-      showAlert(`连通成功! 延迟: ${response.latency_ms}ms (HTTP ${response.status_code})`);
-    } catch (err: any) {
-      showAlert(`请求失败: ${err}`);
-    }
+      const result = await api.post('/api/sites/ping', { url: site.url }) as any;
+      showAlert(`站点连通正常 · ${result.latency_ms} ms · HTTP ${result.status_code}`);
+    } catch (error) { showAlert(`连通测试失败：${error}`); }
+    finally { setPinging(null); }
   };
 
-  const btnPrimaryClass = "relative inline-flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-primary rounded-sm transition-all duration-200 hover:bg-primaryHover hover:-translate-y-px hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
-  const btnSecondaryClass = "relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-textPrimary bg-surface border border-border rounded-sm transition-all duration-200 hover:bg-surfaceHover hover:-translate-y-px hover:shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
-  const btnDangerClass = "relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-danger rounded-sm transition-all duration-200 hover:bg-danger/90 hover:-translate-y-px hover:shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
+  const siteBalance = sites.reduce((total, site) => total + (site.total_balance || 0), 0);
+  const selectedAll = filteredSites.length > 0 && filteredSites.every(site => selectedIds.includes(site.id));
+  const clearFilters = () => { setSearchQuery(''); setFilterPlatform('all'); setSelectedIds([]); };
 
   return (
     <div className="animate-fade-in">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-4">
-          <h2 className="text-[22px] font-bold tracking-tight text-textPrimary m-0">站点</h2>
-          <div className="inline-flex gap-0.5 bg-black/5 dark:bg-white/5 rounded-xl p-1">
-            <button
-              onClick={() => setSortBy('custom')}
-              className={`px-3 py-1 text-[12px] font-medium rounded-lg transition-all whitespace-nowrap ${sortBy === 'custom' ? 'bg-surface text-primary shadow-sm font-semibold' : 'text-textMuted hover:text-textPrimary bg-transparent'}`}
-            >
-              自定义排序
-            </button>
-            <button
-              onClick={() => setSortBy('balance')}
-              className={`px-3 py-1 text-[12px] font-medium rounded-lg transition-all whitespace-nowrap ${sortBy === 'balance' ? 'bg-surface text-primary shadow-sm font-semibold' : 'text-textMuted hover:text-textPrimary bg-transparent'}`}
-            >
-              按余额排序
-            </button>
-          </div>
+      <PageHeader eyebrow="CONNECTED PLATFORMS" title="站点管理" description="把分散的平台连接起来，让每一笔余额都有归处。" actions={<button onClick={() => openEdit()} className="btn btn-primary"><Plus size={15} />添加站点</button>} />
+      <SummaryStrip items={[
+        { label: '已接入站点', value: loading ? '—' : sites.length, icon: Globe2 },
+        { label: '已启用', value: loading ? '—' : sites.filter(site => site.status === 'active').length, icon: ShieldCheck, tone: 'tone-success' },
+        { label: '平台类型', value: loading ? '—' : new Set(sites.map(site => site.platform)).size, icon: Layers3, tone: 'tone-info' },
+        { label: '站点总余额', value: loading ? '—' : `$${siteBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, icon: Wallet, tone: 'tone-warning' },
+      ]} />
+      <div className="table-toolbar">
+        <div className="toolbar-filters">
+          <SearchInput value={searchQuery} onChange={value => { setSearchQuery(value); setSelectedIds([]); }} placeholder="搜索站点名称、地址或平台…" label="搜索站点" />
+          <select className="filter-select" aria-label="筛选平台" value={filterPlatform} onChange={event => { setFilterPlatform(event.target.value); setSelectedIds([]); }}><option value="all">所有平台</option>{platforms.map(platform => <option key={platform} value={platform}>{platform}</option>)}</select>
         </div>
-        <button onClick={() => openEdit()} className={btnPrimaryClass}>
-          <Plus size={16} /> 添加站点
-        </button>
-      </div>
-
-      {selectedIds.length > 0 && (
-        <div className="flex items-center justify-between bg-primary/10 border border-primary/20 p-3 rounded-xl mb-4 shadow-sm animate-fade-in">
-          <div className="text-[13.5px] font-semibold text-primary flex items-center gap-2">
-            已选择 {selectedIds.length} 个站点
-          </div>
-          <div className="flex items-center gap-2">
-            <button disabled={batchLoading} onClick={() => handleBatchAction('enable')} className={btnSecondaryClass}>启用</button>
-            <button disabled={batchLoading} onClick={() => handleBatchAction('disable')} className={btnSecondaryClass}>禁用</button>
-            <div className="w-[1px] h-4 bg-primary/20 mx-1" />
-            <button disabled={batchLoading} onClick={() => handleBatchAction('enableSystemProxy')} className={btnSecondaryClass}>开系统代理</button>
-            <button disabled={batchLoading} onClick={() => handleBatchAction('disableSystemProxy')} className={btnSecondaryClass}>关系统代理</button>
-            <div className="w-[1px] h-4 bg-primary/20 mx-1" />
-            <button disabled={batchLoading} onClick={() => handleBatchAction('delete')} className={btnDangerClass}>删除</button>
-          </div>
+        <div className="segmented-control" role="group" aria-label="站点排序">
+          <button type="button" className={sortBy === 'custom' ? 'is-active' : ''} aria-pressed={sortBy === 'custom'} onClick={() => setSortBy('custom')}>默认排序</button>
+          <button type="button" className={sortBy === 'balance' ? 'is-active' : ''} aria-pressed={sortBy === 'balance'} onClick={() => setSortBy('balance')}>按余额排序</button>
         </div>
-      )}
-
-      <div className="bg-surface rounded-xl border border-border shadow-sm overflow-x-auto">
-        {loading ? (
-          <div className="p-6 flex flex-col gap-3">
-            {[...Array(5)].map((_, i) => (
-              <div key={i} className="flex gap-4">
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[120px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[80px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[120px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[70px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded flex-1 h-4 animate-pulse" />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <>
-            {sites.length > 0 && (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th className="w-10 text-center">
-                      <input 
-                        type="checkbox" 
-                        checked={sites.length > 0 && selectedIds.length === sites.length}
-                        onChange={(e) => toggleSelectAll(e.target.checked)}
-                      />
-                    </th>
-                    <th>名称</th>
-                    <th>签到页面</th>
-                    <th>余额</th>
-                    <th>状态</th>
-                    <th>代理配置</th>
-                    <th>权重</th>
-                    <th>平台</th>
-                    <th>创建时间</th>
-                    <th className="text-center w-[120px]">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedSites.map(site => (
-                    <tr key={site.id} className={selectedIds.includes(site.id) ? '!bg-primary/5' : ''}>
-                      <td className="text-center">
-                        <input 
-                          type="checkbox" 
-                          checked={selectedIds.includes(site.id)}
-                          onChange={(e) => toggleSelect(site.id, e.target.checked)}
-                        />
-                      </td>
-                      <td className="text-textPrimary">
-                        <div className="font-semibold">{site.name}</div>
-                        <div className="text-[11px] text-textMuted mt-0.5">{site.url}</div>
-                      </td>
-                      <td>
-                        {site.external_checkin_url || site.url ? (
-                          <a href={site.external_checkin_url || site.url} target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-medium bg-black/5 text-textSecondary dark:bg-white/5">
-                              {site.external_checkin_url || site.url}
-                            </span>
-                          </a>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-medium bg-black/5 text-textSecondary dark:bg-white/5">-</span>
-                        )}
-                      </td>
-                      <td className="font-mono font-semibold">
-                        ${(site.total_balance || 0).toFixed(2)}
-                      </td>
-                      <td>
-                        <span 
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-medium cursor-pointer transition-all hover:opacity-80 ${site.status === 'active' ? 'bg-successSoft text-success' : 'bg-dangerSoft text-danger'}`}
-                          onClick={() => handleToggleStatus(site)}
-                          title="点击切换状态"
-                        >
-                          {site.status === 'active' ? '已启用' : '已禁用'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-medium ${site.use_system_proxy ? 'bg-infoSoft text-info' : 'bg-black/5 text-textSecondary dark:bg-white/5'}`}>
-                          {site.use_system_proxy ? 'ON' : 'OFF'}
-                        </span>
-                      </td>
-                      <td>{site.sort_order || 0}</td>
-                      <td>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-medium bg-infoSoft text-info">{site.platform}</span>
-                      </td>
-                      <td className="text-[12px] text-textSecondary whitespace-nowrap">
-                        {site.created_at ? new Date(site.created_at).toLocaleDateString() : '-'}
-                      </td>
-                      <td className="text-center">
-                        <div className="flex items-center justify-center gap-1 transition-opacity">
-                          <button onClick={() => handleListPing(site.url)} className="p-1.5 text-textSecondary hover:text-info hover:bg-info/10 rounded-md transition-colors" title="测试连通性">
-                            <Activity size={16} />
-                          </button>
-                          <button onClick={() => openEdit(site)} className="p-1.5 text-textSecondary hover:text-primary hover:bg-primary/10 rounded-md transition-colors" title="编辑">
-                            <Edit2 size={16} />
-                          </button>
-                          <button onClick={() => handleDelete(site.id)} className="p-1.5 text-textSecondary hover:text-danger hover:bg-danger/10 rounded-md transition-colors" title="删除">
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            {sites.length === 0 && (
-              <div className="flex flex-col items-center justify-center p-16 text-center">
-                <svg className="w-16 h-16 text-textMuted mb-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                </svg>
-                <div className="text-[16px] font-semibold text-textPrimary mb-1">暂无站点</div>
-                <div className="text-[13px] text-textSecondary">点击右上角“添加站点”按钮创建</div>
-              </div>
-            )}
-          </>
-        )}
       </div>
-
-      {showModal && (
-        <SiteModal 
-          site={editingSite} 
-          platforms={platforms}
-          onClose={() => setShowModal(false)} 
-          onSaved={() => { setShowModal(false); loadData(); }} 
-        />
-      )}
+      {selectedIds.length > 0 && <div className="batch-bar">
+        <span className="flex items-center gap-2 font-semibold">已选择 {selectedIds.length} 个站点<button type="button" onClick={() => setSelectedIds([])} aria-label="清除站点选择" className="ml-1 rounded p-1 hover:bg-primary/10"><X size={14} /></button></span>
+        <div className="batch-actions">
+          {[["enable", '启用'], ["disable", '禁用'], ["enableSystemProxy", '开系统代理'], ["disableSystemProxy", '关系统代理']].map(([action, label]) => <button key={action} type="button" disabled={batchLoading} onClick={() => void handleBatchAction(action)} className="btn btn-secondary btn-sm">{label}</button>)}
+          <button type="button" disabled={batchLoading} onClick={() => void handleBatchAction('delete')} className="btn btn-danger btn-sm"><Trash2 size={13} />删除</button>
+        </div>
+      </div>}
+      <section className="panel" aria-label="站点列表">
+        {loading ? <TableSkeleton columns={8} /> : <>
+          {filteredSites.length > 0 ? <div className="overflow-x-auto"><table className="data-table min-w-[1080px]" aria-label="已连接的 API 站点">
+            <thead><tr>
+              <th className="w-10 text-center"><input type="checkbox" aria-label="选择当前筛选中的所有站点" checked={selectedAll} onChange={event => setSelectedIds(event.target.checked ? filteredSites.map(site => site.id) : [])} /></th>
+              <th>站点 / 地址</th><th>签到页面</th><th>可用余额</th><th>状态</th><th>代理与权重</th><th>平台</th><th>创建时间</th><th className="text-center w-28">操作</th>
+            </tr></thead>
+            <tbody>{filteredSites.map(site => <tr key={site.id} className={selectedIds.includes(site.id) ? '!bg-primary/5' : ''}>
+              <td className="text-center"><input type="checkbox" aria-label={`选择站点 ${site.name}`} checked={selectedIds.includes(site.id)} onChange={event => setSelectedIds(previous => event.target.checked ? [...new Set([...previous, site.id])] : previous.filter(id => id !== site.id))} /></td>
+              <td><div className="site-identity"><span className={`site-avatar variant-${site.id % 5}`}>{site.name.slice(0, 1)}</span><div><a href={site.url} target="_blank" rel="noopener noreferrer" className="site-name inline-flex items-center gap-1.5 hover:text-primary">{site.name}<ExternalLink size={10} className="text-textMuted" /></a><div className="site-domain" title={site.url}>{site.url.replace(/^https?:\/\//, '')}</div></div></div></td>
+              <td><a className="inline-flex max-w-40 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-textSecondary hover:bg-primary/10 hover:text-primary" href={site.external_checkin_url || site.url} target="_blank" rel="noopener noreferrer" title={site.external_checkin_url || site.url}><span className="max-w-[125px] truncate">{site.external_checkin_url ? '自定义签到页' : '平台首页'}</span><ExternalLink size={10} /></a></td>
+              <td className="money whitespace-nowrap text-[13px] font-semibold">${(site.total_balance || 0).toFixed(2)}</td>
+              <td><button type="button" className="text-left" onClick={() => void handleToggleStatus(site)} title="点击切换状态" aria-label={`切换站点 ${site.name} 状态`}><StatusBadge tone={site.status === 'active' ? 'success' : 'neutral'}>{site.status === 'active' ? '已启用' : '已禁用'}</StatusBadge></button></td>
+              <td><div className="flex flex-col gap-1.5"><StatusBadge tone={site.use_system_proxy || site.proxy_url ? 'primary' : 'neutral'}>{site.use_system_proxy ? '系统代理' : site.proxy_url ? '独立代理' : '直连'}</StatusBadge><span className="text-[10px] text-textMuted">权重 {site.sort_order || 0}</span></div></td>
+              <td><StatusBadge tone="neutral" dot={false}>{site.platform}</StatusBadge></td>
+              <td className="whitespace-nowrap text-[11px] text-textSecondary">{site.created_at ? new Date(site.created_at).toLocaleDateString() : '—'}</td>
+              <td><div className="flex items-center justify-center gap-1.5"><button type="button" disabled={pinging === site.id} onClick={() => void handlePing(site)} className="icon-button !h-8 !w-8 hover:!text-info" title="测试站点连通性" aria-label={`测试 ${site.name} 连通性`}>{pinging === site.id ? <span className="button-spinner" /> : <Activity size={15} />}</button><button type="button" onClick={() => openEdit(site)} className="icon-button !h-8 !w-8 hover:!text-primary" title="编辑站点" aria-label={`编辑 ${site.name}`}><Layers3 size={15} /></button><button type="button" onClick={() => void handleDelete(site.id)} className="icon-button !h-8 !w-8 hover:!text-danger" title="删除站点" aria-label={`删除 ${site.name}`}><Trash2 size={15} /></button></div></td>
+            </tr>)}</tbody>
+          </table></div> : <EmptyState icon={Globe2} title={sites.length ? '没有匹配的站点' : '连接您的第一个站点'} description={sites.length ? '尝试其他关键词或平台筛选条件。' : '添加 API 平台，开始集中管理账户与余额。'} action={<button type="button" className={`btn ${sites.length ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={() => { if (sites.length) clearFilters(); else openEdit(); }}><Plus size={14} />{sites.length ? '清除筛选' : '添加站点'}</button>} />}
+        </>}
+        <div className="table-footer"><span>显示 {filteredSites.length} 个站点，共 {sites.length} 个</span><span className="flex items-center gap-1.5"><Check size={12} />管理平台连接与网络配置</span></div>
+      </section>
+      {showModal && <SiteModal site={editingSite} platforms={platforms} onClose={() => setShowModal(false)} onSaved={() => { setShowModal(false); void loadData(); }} />}
     </div>
   );
 }
@@ -315,303 +151,88 @@ export default function Sites() {
 function SiteModal({ site, platforms, onClose, onSaved }: any) {
   const { showAlert } = useAlert();
   const [formData, setFormData] = useState({
-    name: site?.name || '',
-    url: site?.url || '',
-    platform: site?.platform || platforms[0] || 'new-api',
-    status: site?.status || 'active',
-    proxy_url: site?.proxy_url || '',
-    use_system_proxy: site?.use_system_proxy || false,
-    external_checkin_url: site?.external_checkin_url || '',
-    external_checkin_method: site?.external_checkin_method || '',
-    external_checkin_auth_header: site?.external_checkin_auth_header || '',
-    external_checkin_auth_prefix: site?.external_checkin_auth_prefix ?? '',
-    custom_headers: site?.custom_headers || '',
-    turnstile_site_key: site?.turnstile_site_key || '',
+    name: site?.name || '', url: site?.url || '', platform: site?.platform || platforms[0] || 'new-api',
+    status: site?.status || 'active', proxy_url: site?.proxy_url || '', use_system_proxy: site?.use_system_proxy || false,
+    external_checkin_url: site?.external_checkin_url || '', external_checkin_method: site?.external_checkin_method || '',
+    external_checkin_auth_header: site?.external_checkin_auth_header || '', external_checkin_auth_prefix: site?.external_checkin_auth_prefix ?? '',
+    custom_headers: site?.custom_headers || '', turnstile_site_key: site?.turnstile_site_key || '',
   });
-
-  const [useAdvancedCheckin, setUseAdvancedCheckin] = useState(
-    !!site?.external_checkin_method || !!site?.external_checkin_auth_header
-  );
-  const [advCheckin, setAdvCheckin] = useState({
-    method: site?.external_checkin_method || 'POST',
-    url: site?.external_checkin_url || '',
-    auth_header: site?.external_checkin_auth_header ?? 'Authorization',
-    auth_prefix: site?.external_checkin_auth_prefix ?? 'Bearer ',
-    body: site?.external_checkin_body ?? ''
-  });
-
+  const [useAdvancedCheckin, setUseAdvancedCheckin] = useState(!!site?.external_checkin_method || !!site?.external_checkin_auth_header);
+  const [advCheckin, setAdvCheckin] = useState({ method: site?.external_checkin_method || 'POST', url: site?.external_checkin_url || '', auth_header: site?.external_checkin_auth_header ?? 'Authorization', auth_prefix: site?.external_checkin_auth_prefix ?? 'Bearer ', body: site?.external_checkin_body ?? '' });
   useEffect(() => {
-    // Legacy string parsing fallback (if migration from JSON string is needed)
-    if (site?.external_checkin_url && !site?.external_checkin_method) {
-      const val = site.external_checkin_url.trim();
-      if (val.startsWith('{')) {
-        try {
-          const parsed = JSON.parse(val);
-          setAdvCheckin({
-            method: parsed.method || 'POST',
-            url: parsed.url || '',
-            auth_header: parsed.auth_header ?? 'Authorization',
-            auth_prefix: parsed.auth_prefix ?? 'Bearer ',
-            body: parsed.body ?? ''
-          });
-          setUseAdvancedCheckin(true);
-        } catch (e) {}
-      } else if (val.indexOf('|') > 0) {
-        const idx = val.indexOf('|');
-        setAdvCheckin({
-          method: val.substring(0, idx).toUpperCase(),
-          url: val.substring(idx + 1),
-          auth_header: 'Authorization',
-          auth_prefix: 'Bearer ',
-          body: ''
-        });
-        setUseAdvancedCheckin(true);
-      }
+    if (!site?.external_checkin_url || site?.external_checkin_method) return;
+    const value = site.external_checkin_url.trim();
+    if (value.startsWith('{')) {
+      try { const parsed = JSON.parse(value); setAdvCheckin(previous => ({ ...previous, ...parsed })); setUseAdvancedCheckin(true); }
+      catch { /* Preserve legacy malformed value for user correction. */ }
+    } else if (value.includes('|')) {
+      const [method, ...url] = value.split('|');
+      setAdvCheckin(previous => ({ ...previous, method: method.toUpperCase(), url: url.join('|') }));
+      setUseAdvancedCheckin(true);
     }
   }, [site]);
-
   const [loading, setLoading] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [pinging, setPinging] = useState(false);
+  const inputClass = 'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-[12px] text-textPrimary outline-none transition-colors focus:border-primary';
+  const labelClass = 'field-label mb-1.5 block';
+  const updateField = (field: string, value: unknown) => setFormData(previous => ({ ...previous, [field]: value }));
 
   const handleDetect = async () => {
-    if (!formData.url.trim()) {
-      showAlert('请先输入 URL');
-      return;
-    }
+    if (!formData.url.trim()) { showAlert('请先输入站点 URL。'); return; }
     setDetecting(true);
-    try {
-      const response: any = await detectSite(formData.url);
-      setFormData(prev => ({ ...prev, platform: response.platform, url: response.url || prev.url }));
-      showAlert(`已识别为平台: ${response.platform}`);
-    } catch (err: any) {
-      showAlert(`检测失败: ${err}`);
-    } finally {
-      setDetecting(false);
-    }
+    try { const result = await api.post('/api/sites/detect', { url: formData.url }) as any; setFormData(previous => ({ ...previous, platform: result.platform, url: result.url || previous.url })); showAlert(`已识别平台：${result.platform}`); }
+    catch (error) { showAlert(`平台识别失败：${error}`); }
+    finally { setDetecting(false); }
   };
-
   const handlePing = async () => {
-    if (!formData.url.trim()) {
-      showAlert('请先输入 URL');
-      return;
-    }
+    if (!formData.url.trim()) { showAlert('请先输入站点 URL。'); return; }
     setPinging(true);
-    try {
-      const response: any = await pingSite(formData.url);
-      showAlert(`连通成功! 延迟: ${response.latency_ms}ms (HTTP ${response.status_code})`);
-    } catch (err: any) {
-      showAlert(`请求失败: ${err}`);
-    } finally {
-      setPinging(false);
-    }
+    try { const result = await api.post('/api/sites/ping', { url: formData.url }) as any; showAlert(`站点连通正常 · ${result.latency_ms} ms · HTTP ${result.status_code}`); }
+    catch (error) { showAlert(`连通测试失败：${error}`); }
+    finally { setPinging(false); }
   };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const payload: Record<string, unknown> = { ...formData };
+    if (useAdvancedCheckin) {
+      if (!advCheckin.url.trim()) { showAlert('请填写高级签到接口的目标 URL。'); return; }
+      const body = advCheckin.body.trim();
+      if (body && body.toLowerCase() !== 'none') {
+        try { JSON.parse(body); } catch { showAlert('签到请求体必须是有效的 JSON，或填写 none。'); return; }
+      }
+      Object.assign(payload, { external_checkin_url: advCheckin.url.trim(), external_checkin_method: advCheckin.method, external_checkin_auth_header: advCheckin.auth_header, external_checkin_auth_prefix: advCheckin.auth_prefix, external_checkin_body: advCheckin.body });
+    } else Object.assign(payload, { external_checkin_method: '', external_checkin_auth_header: '', external_checkin_auth_prefix: '', external_checkin_body: '' });
+    if (formData.custom_headers.trim()) {
+      try { JSON.parse(formData.custom_headers); } catch { showAlert('自定义 Header 必须是有效的 JSON。'); return; }
+    } else payload.custom_headers = '{}';
     setLoading(true);
-    try {
-      const submitData: any = { ...formData };
-      if (useAdvancedCheckin) {
-        if (advCheckin.url && advCheckin.url.trim() !== '') {
-          submitData.external_checkin_url = advCheckin.url.trim();
-          submitData.external_checkin_method = advCheckin.method;
-          submitData.external_checkin_auth_header = advCheckin.auth_header;
-          submitData.external_checkin_auth_prefix = advCheckin.auth_prefix;
-          const bodyText = advCheckin.body.trim();
-          if (bodyText !== '' && bodyText.toLowerCase() !== 'none') {
-            try {
-              JSON.parse(bodyText);
-            } catch (e) {
-              showAlert('签到请求体格式错误，必须是有效的 JSON 格式；如需不发送请求体请填 none');
-              setLoading(false);
-              return;
-            }
-          }
-          submitData.external_checkin_body = advCheckin.body;
-        } else {
-          showAlert('请填写签到目标 URL，否则无法保存高级签到配置。如果想使用原站点默认URL，请将原URL复制到此处。');
-          setLoading(false);
-          return;
-        }
-      } else {
-        submitData.external_checkin_method = '';
-        submitData.external_checkin_auth_header = '';
-        submitData.external_checkin_auth_prefix = '';
-        submitData.external_checkin_body = '';
-      }
-
-      if (submitData.custom_headers && submitData.custom_headers.trim() !== '') {
-        try {
-          JSON.parse(submitData.custom_headers);
-        } catch (e) {
-          showAlert('自定义 Header 格式错误，必须是有效的 JSON 格式');
-          setLoading(false);
-          return;
-        }
-      } else {
-        submitData.custom_headers = '{}';
-      }
-
-      console.log('Submitting data to backend:', submitData);
-      if (site) {
-        await api.put(`/api/sites/${site.id}`, submitData);
-      } else {
-        await api.post('/api/sites', submitData);
-      }
-      onSaved();
-    } catch (err: any) {
-      showAlert(`错误: ${err}`);
-      setLoading(false);
-    }
+    try { if (site) await api.put(`/api/sites/${site.id}`, payload); else await api.post('/api/sites', payload); onSaved(); }
+    catch (error) { showAlert(`保存失败：${error}`); }
+    finally { setLoading(false); }
   };
 
-  const inputClass = "w-full px-3.5 py-2.5 bg-background border border-border rounded-lg text-[13px] text-textPrimary placeholder:text-textMuted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/30 transition-all font-mono";
-  const fieldClass = "flex flex-col gap-1.5";
-  const labelClass = "text-[12px] font-medium text-textSecondary";
-
-  return (
-    <Modal title={site ? '编辑站点' : '添加站点'} onClose={onClose}>
-      <div className="p-6">
-          <form id="site-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className={fieldClass}>
-                <span className={labelClass}>站点名称</span>
-                <input required type="text" className={inputClass} value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="名称" />
-              </label>
-              <div className={fieldClass}>
-                <span className={labelClass}>站点 URL</span>
-                <div className="flex gap-2">
-                  <input required type="url" className={`${inputClass} flex-1`} value={formData.url} onChange={e => {
-                    const url = e.target.value;
-                    const guessedPlatform = guessPlatformFromUrl(url);
-                    const nextPlatform = guessedPlatform || formData.platform;
-                    setFormData({...formData, url, platform: nextPlatform});
-                  }} placeholder="例如: https://api.example.com" />
-                  <button type="button" onClick={handleDetect} disabled={detecting || !formData.url.trim()} className="px-3 py-1 bg-surface border border-border rounded-lg text-textPrimary text-[12px] hover:bg-surfaceHover disabled:opacity-50 transition-colors whitespace-nowrap">
-                    {detecting ? '检测中' : '自动识别'}
-                  </button>
-                  <button type="button" onClick={handlePing} disabled={pinging || !formData.url.trim()} className="px-3 py-1 bg-surface border border-border rounded-lg text-textPrimary text-[12px] hover:bg-surfaceHover disabled:opacity-50 transition-colors whitespace-nowrap">
-                    {pinging ? 'Ping...' : 'Ping'}
-                  </button>
-                </div>
-              </div>
-              <label className={fieldClass}>
-                <span className={labelClass}>平台</span>
-                <select className={inputClass} value={formData.platform} onChange={e => setFormData({...formData, platform: e.target.value})}>
-                  <option value="" disabled>选择平台</option>
-                  {platforms.map((p: string) => <option key={p} value={p}>{p}</option>)}
-                </select>
-              </label>
-              <label className={fieldClass}>
-                <span className={labelClass}>状态</span>
-                <select className={inputClass} value={formData.status} onChange={e => setFormData({...formData, status: e.target.value})}>
-                  <option value="active">启用状态: 启用</option>
-                  <option value="disabled">启用状态: 禁用</option>
-                </select>
-              </label>
-              <label className={fieldClass}>
-                <span className={labelClass}>代理 URL</span>
-                <input type="url" className={inputClass} value={formData.proxy_url} onChange={e => setFormData({...formData, proxy_url: e.target.value})} placeholder="仅填 HTTP 代理，例如 http://127.0.0.1:7890；不是签到接口" />
-              </label>
-              
-              <label className={fieldClass}>
-                <span className={labelClass}>Turnstile SiteKey (可选)</span>
-                <input type="text" className={inputClass} value={formData.turnstile_site_key} onChange={e => setFormData({...formData, turnstile_site_key: e.target.value})} placeholder="例如 0x4AAAAAA... 用于自动求解 Turnstile 验证码" />
-              </label>
-
-              {!useAdvancedCheckin && (
-                <label className={fieldClass}>
-                  <span className={labelClass}>外部签到 URL</span>
-                  <input type="url" className={inputClass} value={formData.external_checkin_url} onChange={e => setFormData({...formData, external_checkin_url: e.target.value})} placeholder="普通模式签到接口，可选" />
-                </label>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input 
-                type="checkbox" 
-                id="use_advanced_checkin"
-                className="w-4 h-4 text-primary bg-background border-border rounded focus:ring-primary focus:ring-2"
-                checked={useAdvancedCheckin} 
-                onChange={e => {
-                  setUseAdvancedCheckin(e.target.checked);
-                  if (e.target.checked && !advCheckin.url) {
-                    setAdvCheckin(prev => ({ ...prev, url: formData.external_checkin_url || formData.url }));
-                  }
-                }}
-              />
-              <label htmlFor="use_advanced_checkin" className="text-[13px] font-medium text-textPrimary cursor-pointer select-none">高级签到配置 (自定义请求方法与认证头)</label>
-            </div>
-
-            {useAdvancedCheckin && (
-              <div className="bg-black/5 dark:bg-white/5 p-4 rounded-xl flex flex-col gap-3 border border-border/50">
-                <div className="flex gap-3">
-                  <label className={`${fieldClass} w-[100px] flex-shrink-0`}>
-                    <span className={labelClass}>方法</span>
-                    <select className={inputClass} value={advCheckin.method} onChange={e => setAdvCheckin({...advCheckin, method: e.target.value})}>
-                      <option value="POST">POST</option>
-                      <option value="GET">GET</option>
-                      <option value="PUT">PUT</option>
-                      <option value="PATCH">PATCH</option>
-                    </select>
-                  </label>
-                  <label className={`${fieldClass} flex-1`}>
-                    <span className={labelClass}>签到目标 URL</span>
-                    <input required={useAdvancedCheckin} type="url" className={inputClass} value={advCheckin.url} onChange={e => setAdvCheckin({...advCheckin, url: e.target.value})} placeholder="实际请求的签到接口，必填" />
-                  </label>
-                </div>
-                <div className="flex gap-3">
-                  <label className={`${fieldClass} flex-1`}>
-                    <span className={labelClass}>认证 Header 名称</span>
-                    <input type="text" className={inputClass} value={advCheckin.auth_header} onChange={e => setAdvCheckin({...advCheckin, auth_header: e.target.value})} placeholder='留空默认 Authorization，输入 none 禁用' />
-                  </label>
-                  <label className={`${fieldClass} flex-1`}>
-                    <span className={labelClass}>认证前缀</span>
-                    <input type="text" className={inputClass} value={advCheckin.auth_prefix} onChange={e => setAdvCheckin({...advCheckin, auth_prefix: e.target.value})} placeholder='例如: "Bearer "，Cookie 可填 auth_token=' />
-                  </label>
-                </div>
-                <div className="text-[11px] text-textMuted leading-relaxed">
-                  提示：认证信息将通过设置 <code>{advCheckin.auth_header || 'Authorization'}: {advCheckin.auth_header ? (advCheckin.auth_prefix || '') : 'Bearer '}[账号签到凭据]</code> 发送。留空将默认使用 <code>Authorization: Bearer</code> 认证。若无需发送认证，请将 Header 名称设为 <code>none</code>。独立签到凭据请在账号设置中配置。
-                </div>
-                <textarea
-                  className={inputClass}
-                  style={{ minHeight: 60, resize: 'vertical' }}
-                  value={advCheckin.body}
-                  onChange={e => setAdvCheckin({...advCheckin, body: e.target.value})}
-                  placeholder='请求体 Body (JSON 格式, 可选)&#10;留空默认发送 {}，填 none 则不发送请求体'
-                />
-                <div className="text-[11px] text-textMuted leading-relaxed">
-                  提示：POST/PUT/PATCH 请求若留空，将默认发送 <code>{'{}'}</code>。如果接口要求空请求体，请填 <code>none</code>。
-                </div>
-              </div>
-            )}
-
-            <textarea 
-              className={inputClass}
-              style={{ minHeight: 60, resize: 'vertical' }} 
-              value={formData.custom_headers} 
-              onChange={e => setFormData({...formData, custom_headers: e.target.value})} 
-              placeholder='自定义 Header (JSON 格式, 可选)&#10;{"X-My-Header": "value"}' 
-            />
-            <div className="flex items-center gap-2 mt-1">
-              <input 
-                type="checkbox" 
-                id="use_system_proxy"
-                className="w-4 h-4 text-primary bg-background border-border rounded focus:ring-primary focus:ring-2"
-                checked={formData.use_system_proxy} 
-                onChange={e => setFormData({...formData, use_system_proxy: e.target.checked})}
-              />
-              <label htmlFor="use_system_proxy" className="text-[13px] font-medium text-textPrimary cursor-pointer select-none">使用系统代理</label>
-            </div>
-          </form>
-        </div>
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-border bg-black/5 dark:bg-white/5 rounded-b-2xl">
-          <button type="button" onClick={onClose} className="px-4 py-2 text-[13px] font-medium text-textSecondary hover:text-textPrimary transition-colors">取消</button>
-          <button type="submit" form="site-form" disabled={loading} className="relative inline-flex items-center justify-center gap-1.5 px-5 py-2 text-[13px] font-medium text-white bg-primary rounded-md transition-all duration-200 hover:bg-primaryHover hover:-translate-y-px hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
-            {loading ? '保存中...' : '保存'}
-          </button>
-        </div>
-    </Modal>
-  );
+  return <Modal title={site ? '编辑站点' : '添加站点'} onClose={onClose}>
+    <form id="site-form" className="flex flex-col gap-5 p-5 sm:p-6" onSubmit={event => void handleSubmit(event)}>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <label><span className={labelClass}>站点名称</span><input required maxLength={100} autoComplete="organization" className={inputClass} value={formData.name} onChange={event => updateField('name', event.target.value)} placeholder="例如：我的 API 服务" /></label>
+        <label><span className={labelClass}>平台类型</span><select required className={inputClass} value={formData.platform} onChange={event => updateField('platform', event.target.value)}><option value="" disabled>选择平台类型</option>{platforms.map((platform: string) => <option key={platform} value={platform}>{platform}</option>)}</select></label>
+        <div className="sm:col-span-2"><label htmlFor="site-url" className={labelClass}>站点 URL</label><div className="flex flex-wrap gap-2"><input id="site-url" required type="url" className={`${inputClass} min-w-[180px] flex-1`} value={formData.url} onChange={event => { const url = event.target.value; updateField('url', url); const platform = guessPlatformFromUrl(url); if (platform) updateField('platform', platform); }} placeholder="https://api.example.com" /><button type="button" onClick={() => void handleDetect()} disabled={detecting} className="btn btn-secondary btn-sm">{detecting ? <span className="button-spinner" /> : <Layers3 size={13} />}{detecting ? '识别中' : '自动识别'}</button><button type="button" onClick={() => void handlePing()} disabled={pinging} className="btn btn-secondary btn-sm">{pinging ? <span className="button-spinner" /> : <Activity size={13} />}{pinging ? '测试中' : '测试连通'}</button></div></div>
+        <label><span className={labelClass}>连接状态</span><select className={inputClass} value={formData.status} onChange={event => updateField('status', event.target.value)}><option value="active">已启用</option><option value="disabled">已禁用</option></select></label>
+        <label><span className={labelClass}>独立代理 URL</span><input type="url" className={inputClass} value={formData.proxy_url} onChange={event => updateField('proxy_url', event.target.value)} placeholder="可选，如 http://127.0.0.1:7890" /></label>
+        {!useAdvancedCheckin && <label className="sm:col-span-2"><span className={labelClass}>自定义签到页面 URL <span className="font-normal text-textMuted">可选</span></span><input type="url" className={inputClass} value={formData.external_checkin_url} onChange={event => updateField('external_checkin_url', event.target.value)} placeholder="默认使用站点主页" /></label>}
+        <label className="sm:col-span-2"><span className={labelClass}>Cloudflare Turnstile Site Key <span className="font-normal text-textMuted">可选</span></span><input className={inputClass} value={formData.turnstile_site_key} onChange={event => updateField('turnstile_site_key', event.target.value)} placeholder="站点需要验证码时填写" /></label>
+      </div>
+      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-background p-3"><input type="checkbox" checked={useAdvancedCheckin} onChange={event => { setUseAdvancedCheckin(event.target.checked); if (event.target.checked && !advCheckin.url) setAdvCheckin(previous => ({ ...previous, url: formData.external_checkin_url || formData.url })); }} /><span className="text-[12px] font-medium">配置高级签到请求<span className="mt-1 block text-[10px] font-normal leading-relaxed text-textMuted">自定义 HTTP 方法、认证请求头和请求体。</span></span></label>
+      {useAdvancedCheckin && <section className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4" aria-label="高级签到配置">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[105px_1fr]"><label><span className={labelClass}>请求方法</span><select className={inputClass} value={advCheckin.method} onChange={event => setAdvCheckin(previous => ({ ...previous, method: event.target.value }))}>{['POST', 'GET', 'PUT', 'PATCH'].map(method => <option key={method}>{method}</option>)}</select></label><label><span className={labelClass}>签到目标 URL</span><input required type="url" className={inputClass} value={advCheckin.url} onChange={event => setAdvCheckin(previous => ({ ...previous, url: event.target.value }))} placeholder="https://api.example.com/api/user/checkin" /></label></div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label><span className={labelClass}>认证 Header 名称</span><input className={inputClass} value={advCheckin.auth_header} onChange={event => setAdvCheckin(previous => ({ ...previous, auth_header: event.target.value }))} placeholder="Authorization（none 禁用）" /></label><label><span className={labelClass}>认证前缀</span><input className={inputClass} value={advCheckin.auth_prefix} onChange={event => setAdvCheckin(previous => ({ ...previous, auth_prefix: event.target.value }))} placeholder="Bearer " /></label></div>
+        <p className="m-0 text-[10px] leading-relaxed text-textMuted">请求认证信息将使用关联账户的签到凭据。 POST / PUT / PATCH 可填写 JSON 请求体；填写 <code>none</code> 表示不发送请求体。</p>
+        <label><span className={labelClass}>请求体 JSON <span className="font-normal text-textMuted">可选</span></span><textarea rows={3} className={`${inputClass} resize-y font-mono`} value={advCheckin.body} onChange={event => setAdvCheckin(previous => ({ ...previous, body: event.target.value }))} placeholder={'留空默认使用 {}\nnone 表示空请求体'} /></label>
+      </section>}
+      <label><span className={labelClass}>自定义 HTTP Headers <span className="font-normal text-textMuted">JSON，可选</span></span><textarea rows={3} className={`${inputClass} resize-y font-mono`} value={formData.custom_headers} onChange={event => updateField('custom_headers', event.target.value)} placeholder={'{"X-My-Header": "value"}'} /></label>
+      <label className="flex cursor-pointer items-center gap-2.5 text-[12px]"><input type="checkbox" checked={formData.use_system_proxy} onChange={event => updateField('use_system_proxy', event.target.checked)} /><span>为此站点使用系统代理</span></label>
+    </form>
+    <div className="modal-footer"><button type="button" onClick={onClose} className="btn btn-secondary">取消</button><button type="submit" form="site-form" disabled={loading} className="btn btn-primary">{loading ? <><span className="button-spinner" />保存中…</> : <><Check size={14} />保存站点</>}</button></div>
+  </Modal>;
 }

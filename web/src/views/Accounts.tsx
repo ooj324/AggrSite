@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Account, Site } from '../api';
-import { Plus, Edit2, Trash2, CalendarCheck, Link as LinkIcon, RefreshCw, Key, ChevronUp, ChevronDown, List } from 'lucide-react';
+import { Plus, Edit2, Trash2, CalendarCheck, Link as LinkIcon, RefreshCw, Key, ChevronUp, ChevronDown, List, Users, ShieldCheck, CircleAlert, Wallet } from 'lucide-react';
+import { PageHeader, SearchInput, SummaryStrip, EmptyState, TableSkeleton } from '../components/ui';
 import AccountDetails from './AccountDetails';
 import { Modal } from '../components/Modal';
 import { format } from 'date-fns';
@@ -79,6 +81,7 @@ const isShieldBlockedMessage = (message: string) => {
 
 export default function Accounts() {
   const { showAlert } = useAlert();
+  const [searchParams] = useSearchParams();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,12 +97,12 @@ export default function Accounts() {
 
   // Filters & Sorting
   const [filterSiteId, setFilterSiteId] = useState<string>('all');
-  const [filterStatus, setFilterStatus] = useState<string>('active_only');
+  const [filterStatus, setFilterStatus] = useState<string>(() => searchParams.get('status') === 'attention' ? 'attention' : 'active_only');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortField, setSortField] = useState<string>('id');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       // include_archived=true so the 已归档 filter can show them; the status
       // filter hides archived rows by default.
@@ -115,11 +118,13 @@ export default function Accounts() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [showAlert]);
+
+  useEffect(() => { void loadData(); }, [loadData]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    if (searchParams.get('status') === 'attention') setFilterStatus('attention');
+  }, [searchParams]);
 
   const handleDelete = async (id: number) => {
     if (!confirm('确定要删除此账户吗？')) return;
@@ -233,13 +238,14 @@ export default function Accounts() {
   };
 
   const openEdit = (acc?: Account) => {
+    setRebindMode(false);
     setEditingAccount(acc || null);
     setShowModal(true);
   };
 
-  const btnPrimaryClass = "relative inline-flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-primary rounded-sm transition-all duration-200 hover:bg-primaryHover hover:-translate-y-px hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
-  const btnSecondaryClass = "relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-textPrimary bg-surface border border-border rounded-sm transition-all duration-200 hover:bg-surfaceHover hover:-translate-y-px hover:shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
-  const btnDangerClass = "relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-danger rounded-sm transition-all duration-200 hover:bg-danger/90 hover:-translate-y-px hover:shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
+  const btnPrimaryClass = 'btn btn-primary';
+  const btnSecondaryClass = 'btn btn-secondary btn-sm';
+  const btnDangerClass = 'btn btn-danger btn-sm';
 
   const handleSort = (field: string) => {
     if (sortField === field) {
@@ -268,6 +274,7 @@ export default function Accounts() {
 
     if (filterStatus !== 'all') {
       if (filterStatus === 'active_only' && (state === 'disabled' || state === 'archived')) return false;
+      if (filterStatus === 'attention' && !['degraded', 'abnormal'].includes(state)) return false;
       if (filterStatus === 'healthy' && state !== 'healthy') return false;
       if (filterStatus === 'degraded' && state !== 'degraded') return false;
       if (filterStatus === 'abnormal' && state !== 'abnormal') return false;
@@ -276,7 +283,7 @@ export default function Accounts() {
     }
     
     if (searchQuery) {
-      const query = searchQuery.toLowerCase();
+      const query = searchQuery.trim().toLowerCase();
       const usernameMatch = (acc.username || '').toLowerCase().includes(query);
       const siteNameMatch = (acc.site_name || sites.find(s => s.id === acc.site_id)?.name || '').toLowerCase().includes(query);
       if (!usernameMatch && !siteNameMatch) return false;
@@ -299,52 +306,34 @@ export default function Accounts() {
     return sortDirection === 'asc' ? comparison : -comparison;
   });
 
+  const activeAccounts = accounts.filter(account => account.display?.state !== 'archived');
+  const totalBalance = activeAccounts.reduce((sum, account) => sum + (account.balance || 0), 0);
+
   return (
     <div className="animate-fade-in">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h2 className="text-[22px] font-bold tracking-tight text-textPrimary m-0">账户</h2>
-        <button onClick={() => openEdit()} className={btnPrimaryClass}>
-          <Plus size={16} /> 添加账户
-        </button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <input
-          type="text"
-          placeholder="搜索账号/站点..."
-          value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
-          className="px-3 py-1.5 bg-surface border border-border rounded-lg text-[13px] text-textPrimary placeholder:text-textMuted focus:outline-none focus:border-primary w-[200px]"
-        />
-        <select
-          value={filterSiteId}
-          onChange={e => setFilterSiteId(e.target.value)}
-          className="px-3 py-1.5 bg-surface border border-border rounded-lg text-[13px] text-textPrimary focus:outline-none focus:border-primary"
-        >
-          <option value="all">所有站点</option>
-          {sites.map(s => <option key={s.id} value={s.id.toString()}>{s.name}</option>)}
-        </select>
-        <select
-          value={filterStatus}
-          onChange={e => setFilterStatus(e.target.value)}
-          className="px-3 py-1.5 bg-surface border border-border rounded-lg text-[13px] text-textPrimary focus:outline-none focus:border-primary"
-        >
-          <option value="active_only">除禁用外 (默认)</option>
-          <option value="all">所有状态</option>
-          <option value="healthy">正常</option>
-          <option value="degraded">需关注</option>
-          <option value="abnormal">异常</option>
-          <option value="disabled">已禁用</option>
-          <option value="archived">已归档 (站点禁用)</option>
-        </select>
+      <PageHeader eyebrow="ACCOUNT CONNECTIONS" title="账户管理" description="集中管理访问凭据、账户余额与运行状态。" actions={<button onClick={() => openEdit()} disabled={loading || sites.length === 0} className={btnPrimaryClass}><Plus size={15} />添加账户</button>} />
+      <SummaryStrip items={[
+        { label: '账户总数', value: loading ? '—' : activeAccounts.length, icon: Users },
+        { label: '运行正常', value: loading ? '—' : activeAccounts.filter(account => account.display?.state === 'healthy').length, icon: ShieldCheck, tone: 'tone-success' },
+        { label: '需要关注', value: loading ? '—' : activeAccounts.filter(account => ['degraded', 'abnormal'].includes(account.display?.state || 'abnormal')).length, icon: CircleAlert, tone: 'tone-warning' },
+        { label: '账户总余额', value: loading ? '—' : `$${totalBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, icon: Wallet, tone: 'tone-info' },
+      ]} />
+      {!loading && sites.length === 0 && <div className="getting-started"><div><h3>先连接一个 API 站点</h3><p>账户需要归属于一个站点。添加平台后，就可以连接您的账户。</p></div><Link to="/sites?create=1" className="btn btn-primary btn-sm">添加站点</Link></div>}
+      <div className="table-toolbar">
+        <div className="toolbar-filters">
+          <SearchInput value={searchQuery} onChange={value => { setSearchQuery(value); setSelectedIds([]); }} placeholder="搜索账户名称或站点…" label="搜索账户" />
+          <select aria-label="按站点筛选账户" value={filterSiteId} onChange={event => { setFilterSiteId(event.target.value); setSelectedIds([]); }} className="filter-select"><option value="all">所有站点</option>{sites.map(site => <option key={site.id} value={site.id.toString()}>{site.name}</option>)}</select>
+          <select aria-label="按健康状态筛选账户" value={filterStatus} onChange={event => { setFilterStatus(event.target.value); setSelectedIds([]); }} className="filter-select"><option value="active_only">运行中的账户</option><option value="attention">待处理账户</option><option value="all">所有状态</option><option value="healthy">正常</option><option value="degraded">需关注</option><option value="abnormal">异常</option><option value="disabled">已禁用</option><option value="archived">已归档 (站点禁用)</option></select>
+        </div>
+        <span className="text-[11px] text-textMuted">找到 {filteredAccounts.length} 个账户</span>
       </div>
 
       {selectedIds.length > 0 && (
-        <div className="flex items-center justify-between bg-primary/10 border border-primary/20 p-3 rounded-xl mb-4 shadow-sm animate-fade-in">
+        <div className="batch-bar">
           <div className="text-[13.5px] font-semibold text-primary flex items-center gap-2">
             已选择 {selectedIds.length} 个账号
           </div>
-          <div className="flex items-center gap-2">
+          <div className="batch-actions">
             <button disabled={batchLoading} onClick={() => handleBatchAction('refresh')} className={btnSecondaryClass}>刷新余额</button>
             <button disabled={batchLoading} onClick={() => handleBatchAction('checkin')} className={btnSecondaryClass}>签到</button>
             <button disabled={batchLoading} onClick={() => handleBatchAction('generate-token')} className={btnSecondaryClass}>获取访问令牌</button>
@@ -357,27 +346,15 @@ export default function Accounts() {
         </div>
       )}
 
-      <div className="bg-surface rounded-xl border border-border shadow-sm overflow-x-auto">
-        {loading ? (
-          <div className="p-6 flex flex-col gap-3">
-            {[...Array(5)].map((_, i) => (
-              <div key={i} className="flex gap-4">
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[120px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[80px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[120px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded w-[70px] h-4 animate-pulse" />
-                <div className="bg-black/5 dark:bg-white/5 rounded flex-1 h-4 animate-pulse" />
-              </div>
-            ))}
-          </div>
-        ) : (
+      <section className="panel" aria-label="账户列表">
+        {loading ? <TableSkeleton columns={8} /> : (
           <>
-            {filteredAccounts.length > 0 && (
-              <table className="data-table">
+            {filteredAccounts.length > 0 ? <div className="overflow-x-auto">
+              <table className="data-table min-w-[1090px]" aria-label="账户列表">
                 <thead>
                   <tr>
                     <th className="w-11 text-center">
-                      <input type="checkbox" checked={selectedIds.length === filteredAccounts.length && filteredAccounts.length > 0} onChange={(e) => toggleSelectAll(e.target.checked)} />
+                      <input type="checkbox" aria-label="选择当前所有账户" checked={filteredAccounts.length > 0 && filteredAccounts.every(account => selectedIds.includes(account.id))} onChange={(e) => toggleSelectAll(e.target.checked)} />
                     </th>
                     <th className="cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('username')}>连接名称 {renderSortIcon('username')}</th>
                     <th>站点</th>
@@ -404,6 +381,7 @@ export default function Accounts() {
                       <td className="text-center">
                         <input
                           type="checkbox"
+                          aria-label={`选择账户 ${acc.username || acc.id}`}
                           checked={selectedIds.includes(acc.id)}
                           onChange={(e) => toggleSelect(acc.id, e.target.checked)}
                         />
@@ -450,21 +428,7 @@ export default function Accounts() {
                       <td>
                         <div className="flex flex-col gap-1.5 items-start max-w-[180px]" title={runtimeReason}>
                           <div className="flex items-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-medium ${
-                                runtimeState === 'healthy'
-                                  ? 'bg-successSoft text-success'
-                                  : runtimeState === 'degraded'
-                                    ? 'bg-warningSoft text-warning'
-                                    : runtimeState === 'disabled'
-                                      ? 'bg-black/5 text-textSecondary dark:bg-white/5'
-                                    : runtimeState === 'archived'
-                                      ? 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
-                                      : 'bg-dangerSoft text-danger'
-                              }`}
-                            >
-                              {acc.display?.label || '异常'}
-                            </span>
+                            <span className={`status-badge ${runtimeState === 'healthy' ? 'status-success' : runtimeState === 'degraded' ? 'status-warning' : runtimeState === 'disabled' || runtimeState === 'archived' ? 'status-neutral' : 'status-danger'}`}><span className="status-dot" />{acc.display?.label || '异常'}</span>
                             {runtimeSource && (
                               <span className="text-[11px] text-textMuted">{runtimeSource}</span>
                             )}
@@ -472,7 +436,7 @@ export default function Accounts() {
                           <span className="w-full truncate text-[11px] text-textMuted">{runtimeReason}</span>
                         </div>
                       </td>
-                      <td className="font-mono">
+                      <td className="money">
                         <div className="font-semibold text-textPrimary">
                           ${(acc.balance || 0).toFixed(2)}
                         </div>
@@ -496,7 +460,10 @@ export default function Accounts() {
                         <div className="flex items-center justify-center gap-1.5 transition-opacity">
                           <button
                             type="button"
-                            className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded transition-all duration-150 ${acc.checkin_enabled ? "bg-green-100 text-green-700 border border-green-300 hover:bg-green-200" : "bg-gray-100 text-gray-500 border border-gray-200 hover:bg-gray-200 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-700"} disabled:opacity-60 disabled:cursor-not-allowed`}
+                            className={`inline-flex min-h-7 items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-medium transition-colors ${acc.checkin_enabled ? 'border-primary/15 bg-primaryLight text-primary hover:bg-primary/10' : 'border-border bg-background text-textMuted hover:bg-surfaceHover'} disabled:cursor-not-allowed disabled:opacity-60`}
+                            role="switch"
+                            aria-checked={acc.checkin_enabled}
+                            aria-label={`${acc.username || acc.id} 自动签到`}
                             onClick={() => handleAction(acc.id, 'toggle-checkin')}
                             disabled={isRowLoading}
                             title={acc.checkin_enabled ? '已开启自动签到' : '已关闭自动签到'}
@@ -540,19 +507,12 @@ export default function Accounts() {
                   )})}
                 </tbody>
               </table>
-            )}
-            {filteredAccounts.length === 0 && (
-              <div className="flex flex-col items-center justify-center p-16 text-center">
-                <svg className="w-16 h-16 text-textMuted mb-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-                </svg>
-                <div className="text-[16px] font-semibold text-textPrimary mb-1">暂无账户</div>
-                <div className="text-[13px] text-textSecondary">点击右上角“添加账户”按钮创建</div>
-              </div>
-            )}
+            </div> : null}
+            {filteredAccounts.length === 0 && <EmptyState icon={Users} title={accounts.length ? '没有匹配的账户' : sites.length ? '还没有连接账户' : '先连接一个 API 站点'} description={accounts.length ? '调整关键词或筛选条件，查找您需要的账户。' : sites.length ? '添加账户以查看余额、管理 API Key 并开启自动签到。' : '请先添加一个站点，再连接您的账户。'} action={<div className="flex flex-wrap justify-center gap-2">{accounts.length ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSearchQuery(''); setFilterSiteId('all'); setFilterStatus('active_only'); setSelectedIds([]); }}>重置筛选</button> : !sites.length ? <Link className="btn btn-primary btn-sm" to="/sites?create=1"><Plus size={14} />添加站点</Link> : <button type="button" className="btn btn-primary btn-sm" onClick={() => openEdit()}><Plus size={14} />添加账户</button>}</div>} />}
           </>
         )}
-      </div>
+        <div className="table-footer"><span>显示 {filteredAccounts.length} 个账户 · 已归档 {accounts.length - activeAccounts.length} 个</span><span>点击账户名称可查看 API Key 与可用模型</span></div>
+      </section>
 
       {detailAccount && (
         <AccountDetails key={detailAccount.id} account={detailAccount} onClose={() => setDetailAccount(null)} onChanged={loadData} />
